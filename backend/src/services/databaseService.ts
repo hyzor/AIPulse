@@ -32,8 +32,14 @@ class DatabaseService {
   private isConnected: boolean = false;
 
   constructor() {
-    const connectionString = process.env.DATABASE_URL
-      || 'postgresql://postgres:postgres@localhost:5432/aipulse';
+    const connectionString = process.env.DATABASE_URL;
+
+    if (!connectionString) {
+      throw new Error(
+        '[Database] DATABASE_URL is not set. Set it in .env (see .env.example) — '
+        + 'the server refuses to start with built-in default credentials.',
+      );
+    }
 
     this.pool = new Pool({
       connectionString,

@@ -4,6 +4,10 @@
 # Environment variables are loaded automatically from .env file in project root.
 # Create .env file: cp .env.example .env
 # Required: FINNHUB_API_KEY=your_api_key_here
+# Required: DATABASE_URL and POSTGRES_PASSWORD (no defaults — see below).
+#   DATABASE_URL must use host "timescaledb" and the same password as
+#   POSTGRES_PASSWORD, e.g. postgresql://postgres:<password>@timescaledb:5432/aipulse
+#   Compose refuses to start if either is unset or empty.
 
 services:
   aipulse:
@@ -22,7 +26,9 @@ services:
       - FINNHUB_WARNING_THRESHOLD=${FINNHUB_WARNING_THRESHOLD:-40}
       - CACHE_TTL_SECONDS=${CACHE_TTL_SECONDS:-60}
       - USE_FINNHUB_WS=${USE_FINNHUB_WS:-false}
-      - DATABASE_URL=postgresql://postgres:postgres@timescaledb:5432/aipulse
+      # No default credentials: DATABASE_URL must be set in .env (see header).
+      # Compose fails fast with a clear message if it is unset or empty.
+      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL must be set in .env, e.g. postgresql://postgres:<password>@timescaledb:5432/aipulse (same password as POSTGRES_PASSWORD)}
       - REDIS_URL=redis://redis:6379
       - L1_TO_REDIS_INTERVAL=30
       - REDIS_TO_DB_INTERVAL=300
@@ -73,7 +79,9 @@ services:
     container_name: aipulse-db
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # No default password: compose fails fast if POSTGRES_PASSWORD is
+      # unset or empty in .env. Use a long random password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env to a long random password}
       POSTGRES_DB: aipulse
     # No port mapping in prod - internal only
     volumes:

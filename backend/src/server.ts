@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 
-import { TRACKED_STOCKS } from './constants';
+import { TRACKED_STOCKS, isTrackedStock } from './constants';
 import stockRoutes from './routes/stockRoutes';
 import { backgroundCollector, setHistoricalUpdateCallback } from './services/backgroundCollector';
 import { getCachedQuote } from './services/cacheLookupService';
@@ -114,6 +114,14 @@ app.get('/api', (_req, res) => {
 app.post('/api/stocks/:symbol/refresh', async (req, res) => {
   const { symbol } = req.params;
   const upperSymbol = symbol.toUpperCase();
+
+  // Reject unknown symbols before burning Finnhub quota (B11)
+  if (!isTrackedStock(upperSymbol)) {
+    return res.status(400).json({
+      success: false,
+      error: `Unknown symbol: ${upperSymbol}. Tracked symbols: ${TRACKED_STOCKS.join(', ')}`,
+    });
+  }
 
   console.log(`[API] Manual refresh requested for ${upperSymbol}`);
 
@@ -260,6 +268,19 @@ wss.on('connection', (ws) => {
   ws.on('message', async (message) => {
     try {
       const data = JSON.parse(message.toString());
+
+      // Reject unknown symbols before any cache/API work (B11)
+      if (data.symbol && ['subscribe', 'unsubscribe', 'refresh'].includes(data.action)) {
+        const wsSymbol = String(data.symbol).toUpperCase();
+        if (!isTrackedStock(wsSymbol)) {
+          ws.send(JSON.stringify({
+            type: 'error',
+            symbol: wsSymbol,
+            message: `Unknown symbol: ${wsSymbol}. Tracked symbols: ${TRACKED_STOCKS.join(', ')}`,
+          }));
+          return;
+        }
+      }
 
       if (data.action === 'subscribe' && data.symbol) {
         const symbol = data.symbol.toUpperCase();

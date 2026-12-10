@@ -175,7 +175,7 @@ class FinnhubService {
             openPrice: redisQuote.open,
             previousClose: redisQuote.previousClose,
             volume: redisQuote.volume,
-            timestamp: redisQuote.timestamp,
+            timestamp: Math.floor(redisQuote.timestamp / 1000), // Convert ms to seconds (Redis stores ms; StockQuote.timestamp is seconds)
           };
           cacheService.set(cacheKey, quote, 60);
           console.log(`[Finnhub] Market closed - serving Redis cached data for ${symbol} without API call`);

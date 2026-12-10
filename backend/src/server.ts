@@ -5,7 +5,6 @@
 import { envPath } from './env';
 import { createServer } from 'http';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
 import cors from 'cors';
 // Now import everything else
@@ -24,10 +23,6 @@ import { redisService } from './services/redisService';
 
 import type { WebSocketMessage, StockQuote, HealthStatus } from './types';
 import type WebSocket from 'ws';
-
-// Get the directory of this file to reliably find project root
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // Debug: Log environment status (mask API key for security)
 const apiKey = process.env.FINNHUB_API_KEY;

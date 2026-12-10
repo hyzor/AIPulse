@@ -87,7 +87,7 @@ A real-time AI stock monitoring web application featuring dark theme UI, histori
 ## Quick Start
 
 ### Prerequisites
-- Node.js 25 (see `.nvmrc` - use [nvm](https://github.com/nvm-sh/nvm) to manage)
+- Node.js 26 (see `.nvmrc` - use [nvm](https://github.com/nvm-sh/nvm) to manage)
 - npm or yarn
 - Docker (for databases)
 - Finnhub API key (free at [finnhub.io](https://finnhub.io))
@@ -193,6 +193,14 @@ AIPulse/
 | `/api/health` | GET | Health check with data stats |
 | `/api/rate-limit` | GET | Current API rate limit status |
 | `/api/cache/clear` | POST | Clear server cache |
+
+> **Admin endpoints** (`POST /api/cache/clear`, `POST /api/admin/flush-cache`,
+> `GET /api/admin/buffer-stats`) require an `x-admin-secret` header matching
+> the `ADMIN_SECRET` env var when it is set. Without `ADMIN_SECRET` they
+> only accept localhost requests, so local development and the
+> `scripts/test-persistence.*` helpers keep working. `POST
+> /api/stocks/:symbol/refresh` is intentionally left open — the frontend
+> calls it from the browser — and is guarded by its own rate-limit check.
 | `/ws` | WebSocket | Real-time price updates |
 
 ### History Endpoint Query Parameters

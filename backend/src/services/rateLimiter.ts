@@ -122,10 +122,23 @@ class RateLimiter {
   }
 }
 
-// Default rate limiter for Finnhub free tier (60 calls/min)
-// Configure via environment variables to adjust conservativeness
-const maxCalls = parseInt(process.env.FINNHUB_MAX_CALLS_PER_MINUTE || '50', 10);
-const warningThreshold = parseInt(process.env.FINNHUB_WARNING_THRESHOLD || '40', 10);
+// Single source of truth for Finnhub rate-limit defaults.
+// Free tier allows 60 calls/min; we self-limit to 50 to leave headroom
+// for bursts and background collection, and warn at 40 (80%).
+// FINNHUB_MAX_CALLS_PER_MINUTE / FINNHUB_WARNING_THRESHOLD override
+// these; server.ts and the /api/rate-limit response must use these
+// constants (or the live limiter config) instead of their own literals.
+export const FINNHUB_DEFAULT_MAX_CALLS_PER_MINUTE = 50;
+export const FINNHUB_DEFAULT_WARNING_THRESHOLD = 40;
+
+const maxCalls = parseInt(
+  process.env.FINNHUB_MAX_CALLS_PER_MINUTE || String(FINNHUB_DEFAULT_MAX_CALLS_PER_MINUTE),
+  10,
+);
+const warningThreshold = parseInt(
+  process.env.FINNHUB_WARNING_THRESHOLD || String(FINNHUB_DEFAULT_WARNING_THRESHOLD),
+  10,
+);
 
 console.log(`[RateLimiter] Configured: ${maxCalls} calls/min (warning at ${warningThreshold})`);
 

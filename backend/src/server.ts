@@ -1,9 +1,12 @@
+// ./env MUST stay the first import: it loads .env before the service
+// singletons below read process.env at import time. Do not let the
+// linter reorder it.
+// eslint-disable-next-line import/order
+import { envPath } from './env';
 import { createServer } from 'http';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
 import cors from 'cors';
-import dotenv from 'dotenv';
 // Now import everything else
 import express from 'express';
 import { WebSocketServer } from 'ws';
@@ -20,15 +23,6 @@ import { redisService } from './services/redisService';
 
 import type { WebSocketMessage, StockQuote, HealthStatus } from './types';
 import type WebSocket from 'ws';
-
-// Get the directory of this file to reliably find project root
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Load environment variables from project root FIRST before any other imports
-// This works for both local dev (tsx from backend/) and Docker (compiled to dist/)
-const envPath = path.resolve(__dirname, '../../.env');
-dotenv.config({ path: envPath });
 
 // Debug: Log environment status (mask API key for security)
 const apiKey = process.env.FINNHUB_API_KEY;
@@ -563,7 +557,7 @@ async function initializeServer(): Promise<void> {
 ╠════════════════════════════════════════════════════════════╣
 ║  Tracked Stocks: ${TRACKED_STOCKS.length} companies                         ║
 ║  Background Collection: ${backgroundCollector.isActive() ? '✅ RUNNING' : '❌ STOPPED'}          ║
-║  Rate Limit: ${process.env.FINNHUB_MAX_CALLS_PER_MINUTE || '58'}/60 calls/min (maximized for history) ║
+║  Rate Limit: ${finnhubService.getRateLimitConfig().maxCallsPerMinute}/60 calls/min (maximized for history) ║
 ╚════════════════════════════════════════════════════════════╝
     `);
 
@@ -573,7 +567,7 @@ async function initializeServer(): Promise<void> {
       console.warn('   Get a free API key at: https://finnhub.io\n');
     } else {
       console.log('\n✅ Finnhub API configured');
-      console.log(`   Rate limit: ${finnhubService.getRateLimitStatus().callsRemaining}/${process.env.FINNHUB_MAX_CALLS_PER_MINUTE || '58'} calls available`);
+      console.log(`   Rate limit: ${finnhubService.getRateLimitStatus().callsRemaining}/${finnhubService.getRateLimitConfig().maxCallsPerMinute} calls available`);
       console.log('   Three-tier cache: L1 (memory) → L2 (Redis AOF) → L3 (TimescaleDB)\n');
 
       // Startup cache warm-up for development (fetch fresh data immediately)

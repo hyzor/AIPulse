@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { TRACKED_STOCKS } from '../constants';
+import { TRACKED_STOCKS, isTrackedStock } from '../constants';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { getCachedQuote, getAllCachedQuotes } from '../services/cacheLookupService';
 import { cacheService } from '../services/cacheService';
@@ -61,6 +61,21 @@ function aggregateCandles(candles: CandleData[], targetResolution: string): Cand
 }
 
 const router = Router();
+
+// Reject unknown symbols before any handler can forward them to
+// Finnhub (B11): arbitrary strings used to burn API quota.
+router.param('symbol', (req, res, next, symbol) => {
+  const upperSymbol = symbol.toUpperCase();
+  if (!isTrackedStock(upperSymbol)) {
+    res.status(400).json({
+      success: false,
+      error: `Unknown symbol: ${upperSymbol}. Tracked symbols: ${TRACKED_STOCKS.join(', ')}`,
+    });
+    return;
+  }
+  req.params.symbol = upperSymbol;
+  next();
+});
 
 // Get all tracked stocks quotes
 router.get('/stocks', async (_req, res) => {

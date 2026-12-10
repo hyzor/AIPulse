@@ -38,3 +38,8 @@ export const STOCK_DISPLAY_NAMES: Record<string, string> = {
 };
 
 export type TrackedStock = (typeof TRACKED_STOCKS)[number];
+
+/** True when `symbol` (case-insensitive) is one of the tracked stocks. */
+export function isTrackedStock(symbol: string): symbol is TrackedStock {
+  return (TRACKED_STOCKS as readonly string[]).includes(symbol.toUpperCase());
+}

@@ -30,6 +30,9 @@ services:
       # Compose fails fast with a clear message if it is unset or empty.
       - DATABASE_URL=${DATABASE_URL:?DATABASE_URL must be set in .env, e.g. postgresql://postgres:<password>@timescaledb:5432/aipulse (same password as POSTGRES_PASSWORD)}
       - REDIS_URL=redis://redis:6379
+      # Bound for the initial Redis connect only (see redisService.ts);
+      # boot fails fast past this so the container restarts and retries.
+      - REDIS_CONNECT_TIMEOUT_MS=${REDIS_CONNECT_TIMEOUT_MS:-15000}
       - L1_TO_REDIS_INTERVAL=30
       - REDIS_TO_DB_INTERVAL=300
       - MAX_BUFFER_SIZE=100

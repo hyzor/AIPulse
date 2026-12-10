@@ -52,7 +52,7 @@ When working on this codebase:
 │  │         │         finnhubService                 │                  │ │
 │  │         │  ┌──────────────┐  ┌──────────────┐   │                  │ │
 │  │         │  │ cacheService │  │ rateLimiter  │   │                  │ │
-│  │         │  │   (60s TTL)  │  │(60 calls/min)│   │                  │ │
+│  │         │  │   (60s TTL)  │  │(50 calls/min)│   │                  │ │
 │  │         │  └──────────────┘  └──────────────┘   │                  │ │
 │  │         └────────────────┬──────────────────────┘                  │ │
 │  └───────────────────────────│────────────────────────────────────────┘ │
@@ -82,7 +82,7 @@ App.tsx (Root State Container)
 │   └── Props: totalStocks, apiConfigured, error, rateLimit
 │   └── Displays: Category badges, rate limit indicator, warnings
 │
-└── StockCard.tsx (×12)
+└── StockCard.tsx (×15)
     └── Props: quote (StockQuote), isRealtime (boolean)
     └── Displays: Price, change %, high/low/open
 ```
@@ -145,7 +145,7 @@ class RateLimiter {
 }
 ```
 
-**Important:** Default config is 55 calls/min (buffer under 60).
+**Important:** Default config is 50 calls/min (self-limited under the 60/min free tier; see backend/src/services/rateLimiter.ts).
 
 ---
 
@@ -325,10 +325,10 @@ interface FinnhubQuote {
 
 ```markdown
 - [ ] Server starts, no "API key not configured" warning
-- [ ] GET /api/stocks returns 12 valid StockQuote objects
+- [ ] GET /api/stocks returns 15 valid StockQuote objects
 - [ ] GET /api/rate-limit shows callsRemaining < 60
 - [ ] WebSocket connects (browser console: "Connected to AIPulse")
-- [ ] Rate limit indicator shows in StatusBar ("XX/60 calls")
+- [ ] Rate limit indicator shows in StatusBar ("XX/50 calls")
 - [ ] Stock cards show correct colors (green=up, red=down)
 - [ ] "LIVE" indicator appears on cards receiving WS updates
 - [ ] Manual refresh button works and updates timestamp
@@ -349,9 +349,9 @@ interface FinnhubQuote {
    - No horizontal scaling support currently
    - Redis/WebSocket adapter needed for multi-server
 
-3. **No Persistent Storage**: In-memory cache only
-   - Cache lost on server restart
-   - Consider Redis for distributed caching
+3. **Persistent Storage**: Three-tier cache — L1 in-memory → L2 Redis (AOF) → L3 TimescaleDB
+   - Cache survives server restarts via Redis + TimescaleDB
+   - Historical candles accumulate in TimescaleDB for charts
 
 4. **Frontend State**: No global state manager
    - Currently prop drilling + React Context not needed
@@ -707,5 +707,5 @@ git commit -m "fix: correct milestone logic for progress bar
 
 ---
 
-Last Updated: 2026-04-12
+Last Updated: 2026-12-10 (stale facts corrected: 15 stocks, persistent storage, 50/min rate limit)
 Version: 1.0.0

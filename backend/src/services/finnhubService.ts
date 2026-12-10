@@ -24,6 +24,12 @@ class FinnhubService {
     return process.env.FINNHUB_API_KEY || '';
   }
 
+  // Rate-limit contract: exactly ONE token is consumed per Finnhub call.
+  // Callers that already reserved a token with canMakeCall() (getQuote,
+  // getHistoricalCandles) must pass useRateLimiter=false so fetchFromApi
+  // does not charge a second token for the same call. Callers without a
+  // pre-check (getCompanyProfile, getEarningsCalendar) use the default
+  // true and are charged once here.
   private async fetchFromApi<T>(endpoint: string, useRateLimiter: boolean = true): Promise<T | null> {
     const apiKey = this.getApiKey();
 
@@ -169,7 +175,7 @@ class FinnhubService {
             openPrice: redisQuote.open,
             previousClose: redisQuote.previousClose,
             volume: redisQuote.volume,
-            timestamp: redisQuote.timestamp,
+            timestamp: Math.floor(redisQuote.timestamp / 1000), // Convert ms to seconds (Redis stores ms; StockQuote.timestamp is seconds)
           };
           cacheService.set(cacheKey, quote, 60);
           console.log(`[Finnhub] Market closed - serving Redis cached data for ${symbol} without API call`);
@@ -222,7 +228,9 @@ class FinnhubService {
     }
 
     try {
-      const data = await this.fetchFromApi<FinnhubQuote>(`/quote?symbol=${symbol}`);
+      // Token already reserved by the canMakeCall() pre-check above —
+      // pass false so fetchFromApi does not charge a second token.
+      const data = await this.fetchFromApi<FinnhubQuote>(`/quote?symbol=${symbol}`, false);
 
       if (!data) {
         return null;
@@ -480,6 +488,8 @@ class FinnhubService {
 
       console.log(`[Finnhub] Fetching candles for ${symbol}: ${resolution} from ${new Date(fromStr * 1000).toISOString()} to ${new Date(toStr * 1000).toISOString()}`);
 
+      // Token already reserved by the canMakeCall() pre-check above —
+      // pass false so fetchFromApi does not charge a second token.
       const data = await this.fetchFromApi<{
         c: number[]; // Close prices
         h: number[]; // High prices
@@ -488,7 +498,7 @@ class FinnhubService {
         t: number[]; // Timestamps
         v: number[]; // Volumes
         s: string; // Status
-      }>(`/stock/candle?symbol=${symbol}&resolution=${resolution}&from=${fromStr}&to=${toStr}`);
+      }>(`/stock/candle?symbol=${symbol}&resolution=${resolution}&from=${fromStr}&to=${toStr}`, false);
 
       console.log(`[Finnhub] Response for ${symbol}: status=${data?.s}, candles=${data?.c?.length || 0}`);
 
@@ -661,6 +671,11 @@ class FinnhubService {
    */
   getRateLimitStatus(): UsageStats & { percentUsed: number; callsRemaining: number } {
     return finnhubRateLimiter.getStats();
+  }
+
+  /** Live rate-limit configuration (max calls/min, warning threshold). */
+  getRateLimitConfig(): { maxCallsPerMinute: number; warningThreshold: number } {
+    return finnhubRateLimiter.getConfig();
   }
 
   isConfigured(): boolean {

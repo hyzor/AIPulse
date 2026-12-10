@@ -15,14 +15,39 @@ services:
       - NODE_ENV=production
       - PORT=3001
       - FINNHUB_API_KEY=${FINNHUB_API_KEY}
-      - FINNHUB_MAX_CALLS_PER_MINUTE=${FINNHUB_MAX_CALLS_PER_MINUTE:-58}
-      - FINNHUB_WARNING_THRESHOLD=${FINNHUB_WARNING_THRESHOLD:-50}
+      # Rate limit: single source of truth is 50/min, warn at 40
+      # (see backend/src/services/rateLimiter.ts). Previously these
+      # defaulted to 58/50 here, silently overriding the code defaults.
+      - FINNHUB_MAX_CALLS_PER_MINUTE=${FINNHUB_MAX_CALLS_PER_MINUTE:-50}
+      - FINNHUB_WARNING_THRESHOLD=${FINNHUB_WARNING_THRESHOLD:-40}
+      - CACHE_TTL_SECONDS=${CACHE_TTL_SECONDS:-60}
       - USE_FINNHUB_WS=${USE_FINNHUB_WS:-false}
-      - CACHE_TTL_SECONDS=60
       - DATABASE_URL=postgresql://postgres:postgres@timescaledb:5432/aipulse
       - REDIS_URL=redis://redis:6379
       - L1_TO_REDIS_INTERVAL=30
       - REDIS_TO_DB_INTERVAL=300
+      - MAX_BUFFER_SIZE=100
+      # CORS: set CORS_ORIGIN to your production domain in .env.
+      # Without it the server falls back to http://localhost:5173.
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+      - ENABLE_HISTORICAL_FETCH=${ENABLE_HISTORICAL_FETCH:-false}
+      - WARM_CACHE_ON_STARTUP=${WARM_CACHE_ON_STARTUP:-true}
+      - STALE_DATA_THRESHOLD_SECONDS=${STALE_DATA_THRESHOLD_SECONDS:-300}
+      # Background collector tuning (see backend/src/services/backgroundCollector.ts)
+      - BG_COLLECTION_INTERVAL_MS=${BG_COLLECTION_INTERVAL_MS:-60000}
+      - BG_COLLECTION_BATCH_SIZE=${BG_COLLECTION_BATCH_SIZE:-6}
+      - BG_COLLECTION_BATCH_DELAY_MS=${BG_COLLECTION_BATCH_DELAY_MS:-1000}
+      # Admin endpoints (see backend/src/middleware/requireAdmin.ts):
+      # set ADMIN_SECRET in .env to enable the x-admin-secret header
+      # in production; without it admin endpoints are localhost-only.
+      - ADMIN_SECRET=${ADMIN_SECRET:-}
+      # NOTE: AUTO_REFRESH_INTERVAL_MS, RATE_LIMIT_BUFFER and
+      # WS_BATCH_DELAY_MS are passed through for parity with
+      # .env.example, but no backend code reads them today
+      # (dead config) - they currently have no effect.
+      - AUTO_REFRESH_INTERVAL_MS=${AUTO_REFRESH_INTERVAL_MS:-120000}
+      - RATE_LIMIT_BUFFER=${RATE_LIMIT_BUFFER:-20}
+      - WS_BATCH_DELAY_MS=${WS_BATCH_DELAY_MS:-500}
     depends_on:
       timescaledb:
         condition: service_healthy

@@ -542,7 +542,7 @@ async function initializeServer(): Promise<void> {
 ╠════════════════════════════════════════════════════════════╣
 ║  Tracked Stocks: ${TRACKED_STOCKS.length} companies                         ║
 ║  Background Collection: ${backgroundCollector.isActive() ? '✅ RUNNING' : '❌ STOPPED'}          ║
-║  Rate Limit: ${process.env.FINNHUB_MAX_CALLS_PER_MINUTE || '58'}/60 calls/min (maximized for history) ║
+║  Rate Limit: ${finnhubService.getRateLimitConfig().maxCallsPerMinute}/60 calls/min (maximized for history) ║
 ╚════════════════════════════════════════════════════════════╝
     `);
 
@@ -552,7 +552,7 @@ async function initializeServer(): Promise<void> {
       console.warn('   Get a free API key at: https://finnhub.io\n');
     } else {
       console.log('\n✅ Finnhub API configured');
-      console.log(`   Rate limit: ${finnhubService.getRateLimitStatus().callsRemaining}/${process.env.FINNHUB_MAX_CALLS_PER_MINUTE || '58'} calls available`);
+      console.log(`   Rate limit: ${finnhubService.getRateLimitStatus().callsRemaining}/${finnhubService.getRateLimitConfig().maxCallsPerMinute} calls available`);
       console.log('   Three-tier cache: L1 (memory) → L2 (Redis AOF) → L3 (TimescaleDB)\n');
 
       // Startup cache warm-up for development (fetch fresh data immediately)

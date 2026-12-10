@@ -1,6 +1,6 @@
 # Build stage - builds frontend only (backend uses tsx)
-# Using Node 25 (see .nvmrc for version specification)
-FROM node:25-alpine AS builder
+# Using Node 26 (see .nvmrc for version specification)
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
@@ -25,8 +25,8 @@ COPY frontend/postcss.config.js ./frontend/
 RUN npm run build --workspace=frontend
 
 # Production stage
-# Using Node 25 (see .nvmrc for version specification)
-FROM node:25-alpine
+# Using Node 26 (see .nvmrc for version specification)
+FROM node:26-alpine
 
 WORKDIR /app
 

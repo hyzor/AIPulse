@@ -87,7 +87,7 @@ A real-time AI stock monitoring web application featuring dark theme UI, histori
 ## Quick Start
 
 ### Prerequisites
-- Node.js 25 (see `.nvmrc` - use [nvm](https://github.com/nvm-sh/nvm) to manage)
+- Node.js 26 (see `.nvmrc` - use [nvm](https://github.com/nvm-sh/nvm) to manage)
 - npm or yarn
 - Docker (for databases)
 - Finnhub API key (free at [finnhub.io](https://finnhub.io))

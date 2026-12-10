@@ -12,6 +12,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 
 import { TRACKED_STOCKS, isTrackedStock } from './constants';
+import { errorHandler } from './middleware/errorHandler';
 import stockRoutes from './routes/stockRoutes';
 import { backgroundCollector, setHistoricalUpdateCallback } from './services/backgroundCollector';
 import { getCachedQuote } from './services/cacheLookupService';
@@ -198,9 +199,15 @@ console.log('[Server] Serving static files from:', staticPath);
 app.use(express.static(staticPath));
 
 // Catch-all: serve index.html for any non-API route (client-side routing)
-app.get('*', (_req, res) => {
+// Express 5 rejects the bare '*' wildcard. '/{*splat}' is the v5
+// syntax — unlike '/*splat', it also matches the bare '/' path.
+app.get('/{*splat}', (_req, res) => {
   res.sendFile(path.join(staticPath, 'index.html'));
 });
+
+// Error-handling middleware: catches sync throws and async rejections
+// from the routes above (Express 5 forwards async errors here).
+app.use(errorHandler);
 
 // Create HTTP server
 const server = createServer(app);

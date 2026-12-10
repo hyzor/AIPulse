@@ -24,6 +24,9 @@ services:
       - USE_FINNHUB_WS=${USE_FINNHUB_WS:-false}
       - DATABASE_URL=postgresql://postgres:postgres@timescaledb:5432/aipulse
       - REDIS_URL=redis://redis:6379
+      # Bound for the initial Redis connect only (see redisService.ts);
+      # boot fails fast past this so the container restarts and retries.
+      - REDIS_CONNECT_TIMEOUT_MS=${REDIS_CONNECT_TIMEOUT_MS:-15000}
       - L1_TO_REDIS_INTERVAL=30
       - REDIS_TO_DB_INTERVAL=300
       - MAX_BUFFER_SIZE=100

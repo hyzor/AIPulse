@@ -26,14 +26,31 @@ export interface RedisLatestQuote {
   source: 'websocket' | 'api' | 'cache';
 }
 
+// How long boot waits for the FIRST Redis connection (ms). Only the
+// initial connect is bounded; once connected, the reconnectStrategy in
+// connect() still retries forever. Override with REDIS_CONNECT_TIMEOUT_MS.
+const REDIS_CONNECT_TIMEOUT_MS_DEFAULT = 15000;
+
+function getRedisConnectTimeoutMs(): number {
+  const parsed = parseInt(process.env.REDIS_CONNECT_TIMEOUT_MS ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : REDIS_CONNECT_TIMEOUT_MS_DEFAULT;
+}
+
 class RedisService {
   private client: RedisClientType | null = null;
   private isConnected: boolean = false;
 
   async connect(): Promise<boolean> {
-    try {
-      const url = process.env.REDIS_URL || 'redis://localhost:6379';
+    const url = process.env.REDIS_URL || 'redis://localhost:6379';
+    const timeoutMs = getRedisConnectTimeoutMs();
+    const timeoutError = new Error(
+      `[Redis] Initial connection timed out after ${timeoutMs}ms `
+      + `(REDIS_CONNECT_TIMEOUT_MS=${timeoutMs}). Is Redis reachable at ${url}?`,
+    );
 
+    try {
       this.client = createClient({
         url,
         socket: {
@@ -56,9 +73,39 @@ class RedisService {
         this.isConnected = false;
       });
 
-      await this.client.connect();
+      // Bound ONLY the initial connect: node-redis retries forever (see
+      // reconnectStrategy above), so awaiting client.connect() with no
+      // timeout never settles when Redis is unreachable and server boot
+      // hangs. Once connected, reconnects still retry forever, as before.
+      const connectPromise = this.client.connect();
+      // If the timeout fires we destroy the client below; its pending
+      // connect promise may reject later — swallow that so it never
+      // surfaces as an unhandled rejection.
+      connectPromise.catch(() => undefined);
+
+      let timeoutId: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          connectPromise,
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(() => reject(timeoutError), timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timeoutId !== undefined) { clearTimeout(timeoutId); }
+      }
       return true;
     } catch (error) {
+      if (error === timeoutError) {
+        // Fail fast instead of hanging: stop the retry loop and let the
+        // error propagate — initializeServer's fatal handler exits, and
+        // compose (restart: unless-stopped) restarts the container.
+        this.client?.removeAllListeners();
+        this.client?.destroy();
+        this.client = null;
+        this.isConnected = false;
+        throw error;
+      }
       console.error('[Redis] Connection failed:', error);
       this.isConnected = false;
       return false;

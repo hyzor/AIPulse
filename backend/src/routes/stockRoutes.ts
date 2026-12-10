@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { TRACKED_STOCKS } from '../constants';
+import { requireAdmin } from '../middleware/requireAdmin';
 import { getCachedQuote, getAllCachedQuotes } from '../services/cacheLookupService';
 import { cacheService } from '../services/cacheService';
 import { candleBufferService } from '../services/candleBufferService';
@@ -184,7 +185,7 @@ router.get('/profile/:symbol', async (req, res) => {
 });
 
 // Clear cache (admin endpoint)
-router.post('/cache/clear', async (_req, res) => {
+router.post('/cache/clear', requireAdmin, async (_req, res) => {
   cacheService.flush();
 
   // Also clear persistent Redis earnings cache so fresh data is fetched
@@ -485,7 +486,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
 });
 
 // Admin: Manual flush cache to persistent storage (development use)
-router.post('/admin/flush-cache', async (_req, res) => {
+router.post('/admin/flush-cache', requireAdmin, async (_req, res) => {
   try {
     console.log('[Admin] Manual cache flush requested');
 
@@ -514,7 +515,7 @@ router.post('/admin/flush-cache', async (_req, res) => {
 });
 
 // Admin: Get candle buffer stats
-router.get('/admin/buffer-stats', (_req, res) => {
+router.get('/admin/buffer-stats', requireAdmin, (_req, res) => {
   const stats = candleBufferService.getStats();
 
   res.json({

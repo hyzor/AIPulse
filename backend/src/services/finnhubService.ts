@@ -673,6 +673,11 @@ class FinnhubService {
     return finnhubRateLimiter.getStats();
   }
 
+  /** Live rate-limit configuration (max calls/min, warning threshold). */
+  getRateLimitConfig(): { maxCallsPerMinute: number; warningThreshold: number } {
+    return finnhubRateLimiter.getConfig();
+  }
+
   isConfigured(): boolean {
     const apiKey = this.getApiKey();
     return !!apiKey && apiKey !== 'your_finnhub_api_key_here';

@@ -205,7 +205,7 @@ router.get('/rate-limit', (_req, res) => {
     success: true,
     data: {
       ...status,
-      maxPerMinute: 60,
+      maxPerMinute: finnhubService.getRateLimitConfig().maxCallsPerMinute,
       tier: 'free',
     },
     timestamp: Date.now(),

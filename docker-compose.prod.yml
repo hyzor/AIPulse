@@ -21,6 +21,7 @@ services:
       - FINNHUB_MAX_CALLS_PER_MINUTE=${FINNHUB_MAX_CALLS_PER_MINUTE:-50}
       - FINNHUB_WARNING_THRESHOLD=${FINNHUB_WARNING_THRESHOLD:-40}
       - CACHE_TTL_SECONDS=${CACHE_TTL_SECONDS:-60}
+      - USE_FINNHUB_WS=${USE_FINNHUB_WS:-false}
       - DATABASE_URL=postgresql://postgres:postgres@timescaledb:5432/aipulse
       - REDIS_URL=redis://redis:6379
       - L1_TO_REDIS_INTERVAL=30
@@ -53,6 +54,13 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # Cap log growth: the app logs a line per candle flush per symbol, which was ~7 MB/day
+    # (~207 MB/month) with no rotation configured anywhere on this host.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3001/api/health"]
       interval: 30s
@@ -72,6 +80,11 @@ services:
       - timescale_data:/var/lib/postgresql/data
       - ./backend/src/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d aipulse"]
       interval: 10s
@@ -87,6 +100,11 @@ services:
     volumes:
       - redis_data:/data
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s

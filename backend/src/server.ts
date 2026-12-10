@@ -1,9 +1,13 @@
+// ./env MUST stay the first import: it loads .env before the service
+// singletons below read process.env at import time. Do not let the
+// linter reorder it.
+// eslint-disable-next-line import/order
+import { envPath } from './env';
 import { createServer } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 import cors from 'cors';
-import dotenv from 'dotenv';
 // Now import everything else
 import express from 'express';
 import { WebSocketServer } from 'ws';
@@ -24,11 +28,6 @@ import type WebSocket from 'ws';
 // Get the directory of this file to reliably find project root
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Load environment variables from project root FIRST before any other imports
-// This works for both local dev (tsx from backend/) and Docker (compiled to dist/)
-const envPath = path.resolve(__dirname, '../../.env');
-dotenv.config({ path: envPath });
 
 // Debug: Log environment status (mask API key for security)
 const apiKey = process.env.FINNHUB_API_KEY;

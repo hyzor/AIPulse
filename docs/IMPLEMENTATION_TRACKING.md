@@ -98,7 +98,7 @@ This document tracks the implementation status of features and enhancements for 
 | Data availability warning | ✅ | 2026-04 | Shows when 7D/30D lack data |
 | Warning positioning | ✅ | 2026-04-15 | Below CategoryPerformance |
 | Warning messaging | ✅ | 2026-04-15 | Clear explanations |
-| Stale data warning | 📋 | - | Planned for future |
+| Stale data warning | ✅ | 2026-04-16 | Color-coded freshness indicator (green/yellow/red) |
 
 ---
 
@@ -198,8 +198,12 @@ This document tracks the implementation status of features and enhancements for 
 - **Total Features**: 45+ tracked
 - **Complete**: 44 (98%)
 - **In Progress**: 0 (0%)
-- **Planned**: 0 (0%)
+- **Planned**: 13 (see Planned Features backlog; previously listed as 0 — stale)
 - **Ideas**: ~20 in MONITORING_IDEAS.md
+
+> Note (2026-12-10): several features appear in more than one table
+> above, so the ✅ marks in this file are the reliable record — treat
+> the totals as approximate, not exact counts.
 
 ---
 
@@ -224,5 +228,5 @@ This document tracks the implementation status of features and enhancements for 
 
 ---
 
-*Last Updated: May 8, 2026 (Collection gap detection completed)*
+*Last Updated: 2026-12-10 (docs-accuracy pass: corrected Planned count and the stale-data-warning status; no feature statuses changed)*
 *Next Review: Weekly or after major feature completion*

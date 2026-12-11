@@ -8,6 +8,7 @@ import {
   isMarketOpen,
   isMarketOpeningSoon,
   isTradingDay,
+  roundQuoteToMarketClose,
 } from '@aipulse/shared';
 import { describe, it, expect } from 'vitest';
 
@@ -23,6 +24,11 @@ const MON_929AM_ET = new Date('2026-01-05T14:29:00Z');
 const MON_930AM_ET = new Date('2026-01-05T14:30:00Z');
 const MON_4PM_ET = new Date('2026-01-05T21:00:00Z');
 const MON_401PM_ET = new Date('2026-01-05T21:01:00Z');
+const MON_359PM_ET = new Date('2026-01-05T20:59:00Z');
+// 2026-07-06 is a Monday; EDT (UTC-4) applies, so 16:00 ET == 20:00 UTC
+const JULY_MON_359PM_EDT = new Date('2026-07-06T19:59:00Z');
+const JULY_MON_4PM_EDT = new Date('2026-07-06T20:00:00Z');
+const JULY_MON_401PM_EDT = new Date('2026-07-06T20:01:00Z');
 const SAT_NOON_ET = new Date('2026-01-03T17:00:00Z');
 const SUN_NOON_ET = new Date('2026-01-04T17:00:00Z');
 const NEW_YEARS_DAY = new Date('2026-01-01T15:00:00Z');
@@ -42,9 +48,22 @@ describe('isMarketOpen', () => {
     expect(isMarketOpen(MON_930AM_ET)).toBe(true);
   });
 
-  it('includes the 4:00 PM ET closing minute (final candle)', () => {
-    expect(isMarketOpen(MON_4PM_ET)).toBe(true);
+  it('is open in the last minute before the 4:00 PM ET close', () => {
+    expect(isMarketOpen(MON_359PM_ET)).toBe(true);
+  });
+
+  it('is closed at exactly 4:00 PM ET (close is exclusive, B6)', () => {
+    // The market is open on [9:30, 16:00): 16:00 is the close, not an
+    // open minute. The final candle is collected by the 15:59 closing-soon
+    // trigger, not by treating 16:00 as open.
+    expect(isMarketOpen(MON_4PM_ET)).toBe(false);
     expect(isMarketOpen(MON_401PM_ET)).toBe(false);
+  });
+
+  it('applies the same exclusive close in daylight time (EDT)', () => {
+    expect(isMarketOpen(JULY_MON_359PM_EDT)).toBe(true);
+    expect(isMarketOpen(JULY_MON_4PM_EDT)).toBe(false);
+    expect(isMarketOpen(JULY_MON_401PM_EDT)).toBe(false);
   });
 
   it('is closed on weekends', () => {
@@ -109,6 +128,21 @@ describe('getMarketStatus', () => {
     expect(getMarketStatus(MON_9AM_ET).message).toBe('Market closed - Opens at 9:30 AM ET');
     expect(getMarketStatus(MON_401PM_ET).message).toBe('Market closed - Closed at 4:00 PM ET');
   });
+
+  it('agrees with isMarketOpen at the 4:00 PM ET boundary (B6)', () => {
+    // The two helpers must never contradict each other at the close.
+    expect(getMarketStatus(MON_359PM_ET).isOpen).toBe(isMarketOpen(MON_359PM_ET));
+    expect(getMarketStatus(MON_359PM_ET).isOpen).toBe(true);
+    expect(getMarketStatus(MON_4PM_ET).isOpen).toBe(isMarketOpen(MON_4PM_ET));
+    expect(getMarketStatus(MON_4PM_ET).isOpen).toBe(false);
+    expect(getMarketStatus(MON_4PM_ET).message).toBe('Market closed - Closed at 4:00 PM ET');
+  });
+
+  it('agrees with isMarketOpen at the boundary in daylight time (EDT, B6)', () => {
+    expect(getMarketStatus(JULY_MON_359PM_EDT).isOpen).toBe(true);
+    expect(getMarketStatus(JULY_MON_4PM_EDT).isOpen).toBe(isMarketOpen(JULY_MON_4PM_EDT));
+    expect(getMarketStatus(JULY_MON_4PM_EDT).isOpen).toBe(false);
+  });
 });
 
 describe('getTradingDayBounds', () => {
@@ -123,6 +157,50 @@ describe('getTradingDayBounds', () => {
     const { from, to } = getTradingDayBounds(julyMonday);
     expect(from.toISOString()).toBe('2026-07-06T13:30:00.000Z');
     expect(to.toISOString()).toBe('2026-07-06T20:00:00.000Z');
+  });
+});
+
+describe('roundQuoteToMarketClose', () => {
+  // The smooth-1D query rounds a quote from before/during the close up to
+  // the close of its trading day. The close is 16:00 ET: 21:00 UTC in EST,
+  // 20:00 UTC in EDT (audit bug B6: it used to be hardcoded to 20:00 UTC,
+  // wrong in EST, and read the server's local hours instead of UTC).
+  it('rounds a pre-close quote up to 21:00 UTC in winter (EST)', () => {
+    // 15:30 ET on Mon 2026-01-05 (EST, UTC-5) is 20:30 UTC — before the
+    // 21:00 UTC close, so it rounds up. The old `hour < 20` check left
+    // this quote unrounded.
+    expect(roundQuoteToMarketClose(new Date('2026-01-05T20:30:00Z')).toISOString())
+      .toBe('2026-01-05T21:00:00.000Z');
+  });
+
+  it('rounds a quote at exactly the close to the close in winter (EST)', () => {
+    // 16:00 ET == 21:00 UTC in EST
+    expect(roundQuoteToMarketClose(new Date('2026-01-05T21:00:00Z')).toISOString())
+      .toBe('2026-01-05T21:00:00.000Z');
+  });
+
+  it('leaves a post-close quote unchanged in winter (EST)', () => {
+    // 17:00 ET == 22:00 UTC in EST — after the close, keep its own time
+    expect(roundQuoteToMarketClose(new Date('2026-01-05T22:00:00Z')).toISOString())
+      .toBe('2026-01-05T22:00:00.000Z');
+  });
+
+  it('rounds a pre-close quote up to 20:00 UTC in summer (EDT)', () => {
+    // 15:30 ET on Mon 2026-07-06 (EDT, UTC-4)
+    expect(roundQuoteToMarketClose(new Date('2026-07-06T19:30:00Z')).toISOString())
+      .toBe('2026-07-06T20:00:00.000Z');
+  });
+
+  it('rounds a quote at exactly the close to the close in summer (EDT)', () => {
+    // 16:00 ET == 20:00 UTC in EDT
+    expect(roundQuoteToMarketClose(new Date('2026-07-06T20:00:00Z')).toISOString())
+      .toBe('2026-07-06T20:00:00.000Z');
+  });
+
+  it('leaves a post-close quote unchanged in summer (EDT)', () => {
+    // 16:30 ET == 20:30 UTC in EDT — after the close, keep its own time
+    expect(roundQuoteToMarketClose(new Date('2026-07-06T20:30:00Z')).toISOString())
+      .toBe('2026-07-06T20:30:00.000Z');
   });
 });
 

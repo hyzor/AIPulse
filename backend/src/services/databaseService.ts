@@ -1,4 +1,4 @@
-import { isMarketOpen } from '@aipulse/shared';
+import { isMarketOpen, roundQuoteToMarketClose } from '@aipulse/shared';
 import { Pool } from 'pg';
 
 import { logger } from '../utils/logger';
@@ -311,21 +311,11 @@ class DatabaseService {
           const marketOpen = isMarketOpen();
 
           if (!marketOpen) {
-            // Market is closed - check if we need to round to market close hour
-            const quoteDate = new Date(latestQuote.timestamp);
-            const currentHour = quoteDate.getHours();
-            const currentMinutes = quoteDate.getMinutes();
-
-            // Get market close hour in UTC (16:00 ET = 20:00 or 21:00 UTC depending on DST)
-            const isBeforeMarketClose = currentHour < 20 || (currentHour === 20 && currentMinutes === 0);
-
-            if (isBeforeMarketClose) {
-              // Quote is from before/during market close - round up to market close hour (20:00)
-              const marketCloseTime = new Date(latestQuote.timestamp);
-              marketCloseTime.setMinutes(0, 0, 0);
-              marketCloseTime.setHours(20); // Use 20:00 UTC as market close time
-              displayTime = marketCloseTime;
-            }
+            // Market is closed - a quote from before/during the close is
+            // displayed at the close of its trading day (DST-aware:
+            // 21:00 UTC in EST, 20:00 UTC in EDT); a quote from after the
+            // close keeps its own time.
+            displayTime = roundQuoteToMarketClose(latestQuote.timestamp);
           }
 
           // Add current real-time price as a separate data point

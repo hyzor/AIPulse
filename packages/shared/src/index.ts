@@ -20,6 +20,7 @@ export {
   getTradingDayBounds,
   getPreviousTradingDayBounds,
   getNextTradingDay,
+  roundQuoteToMarketClose,
 } from './marketHours';
 export type { MarketStatus } from './marketHours';
 export type {

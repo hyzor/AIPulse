@@ -183,11 +183,11 @@ export function getExchangeForSymbol(symbol: string): string {
  * Check if a market is currently open
  * Uses the shared ET helpers to check market hours in local exchange time.
  *
- * Note the close boundary: the market is open up to but NOT including
- * 4:00 PM ET (`timeDecimal < hours.close`). This differs deliberately from
- * the backend's `isMarketOpen`, which includes 16:00 so the final candle
- * is collected (audit bug B6, out of scope). Holiday status comes from the
- * backend via the holiday cache, not from the shared holiday table.
+ * Note the close boundary: the market is open on the half-open interval
+ * [9:30, 16:00) ET — 4:00 PM ET is closed. This is the same convention as
+ * the shared `isMarketOpen` (audit bug B6, unified); `isAfterMarketClose`
+ * below agrees, treating 16:00 as after the close. Holiday status comes
+ * from the backend via the holiday cache, not from the shared holiday table.
  */
 export function checkMarketOpen(exchange: string, now: Date = new Date()): boolean {
   const hours = EXCHANGE_HOURS[exchange];

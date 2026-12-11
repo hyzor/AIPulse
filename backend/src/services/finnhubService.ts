@@ -1,6 +1,7 @@
 import { TRACKED_STOCKS } from '@aipulse/shared';
 import { isMarketOpen, getMarketStatus } from '@aipulse/shared';
 
+
 import { cacheService } from './cacheService';
 import { databaseService } from './databaseService';
 import { finnhubRateLimiter, profileRateLimiter } from './rateLimiter';
@@ -9,6 +10,7 @@ import { logger } from '../utils/logger';
 
 import type { UsageStats } from './rateLimiter';
 import type { StockQuote, FinnhubQuote, FinnhubProfile, EarningsEvent, FinnhubEarningsCalendar } from '../types';
+import type { StockSplit } from '@aipulse/shared';
 
 const FINNHUB_API_URL = 'https://finnhub.io/api/v1';
 
@@ -523,6 +525,48 @@ class FinnhubService {
       return candles;
     } catch (error) {
       logger.error(`[Finnhub] Error fetching historical candles for ${symbol}:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Get stock splits for a symbol from Finnhub (/stock/split).
+   *
+   * NOTE: this endpoint is premium-only ("Premium required" in Finnhub's
+   * own API spec) — on the app's free key it returns 403. A 403 is
+   * permanent for this key, so it is re-thrown: callers must treat it as
+   * "unavailable, back off" and fall back to the curated KNOWN_SPLITS
+   * registry (see splitService). Every other failure is transient
+   * (rate limit, network) and returns null, so the caller retries on the
+   * next cache expiry instead of backing off for a week.
+   */
+  async getStockSplits(symbol: string, from: string, to: string): Promise<StockSplit[] | null> {
+    try {
+      const data = await this.fetchFromApi<Array<{
+        symbol: string;
+        date: string;
+        fromFactor: number;
+        toFactor: number;
+      }>>(`/stock/split?symbol=${symbol}&from=${from}&to=${to}`);
+
+      if (!data) { return null; }
+
+      return data
+        .filter((s) => s?.symbol && s?.date && s.fromFactor > 0 && s.toFactor > 0)
+        .map((s) => ({
+          symbol: s.symbol.toUpperCase(),
+          date: s.date,
+          fromFactor: s.fromFactor,
+          toFactor: s.toFactor,
+        }));
+    } catch (error) {
+      // fetchFromApi throws `Finnhub API error: 403 - ...` for a 403.
+      // Re-throw it (and only it) so splitService can distinguish the
+      // permanent premium-only case from a transient failure.
+      if (error instanceof Error && error.message.startsWith('Finnhub API error: 403')) {
+        throw error;
+      }
+      logger.error(`[Finnhub] Error fetching splits for ${symbol}:`, error);
       return null;
     }
   }

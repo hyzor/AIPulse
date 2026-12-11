@@ -1,6 +1,13 @@
 export { TRACKED_STOCKS, STOCK_DISPLAY_NAMES, isTrackedStock } from './constants';
 export type { TrackedStock } from './constants';
 export {
+  KNOWN_SPLITS,
+  getSplitAdjustmentFactor,
+  adjustCandleForSplits,
+  adjustCandlesForSplits,
+} from './splitAdjustment';
+export type { StockSplit } from './splitAdjustment';
+export {
   MARKET_OPEN_HOUR,
   MARKET_OPEN_MINUTE,
   MARKET_CLOSE_HOUR,

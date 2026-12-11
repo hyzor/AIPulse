@@ -18,6 +18,7 @@ export type {
   GapSummary,
   RefreshAllSymbolResult,
   RefreshAllResult,
+  StockSplit,
 } from '@aipulse/shared';
 
 export interface FinnhubQuote {

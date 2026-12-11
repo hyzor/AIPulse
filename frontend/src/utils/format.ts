@@ -2,6 +2,8 @@ import { MARKET_OPEN_DECIMAL, formatDateInET, getDayOfWeekInET, getMarketCloseTi
 
 import { isMarketHoliday } from './marketHolidayCache';
 
+import type { CandleData } from '../types';
+
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -38,6 +40,34 @@ export function getChangeColor(value: number): string {
 
 export function getChangeBgColor(value: number): string {
   return value >= 0 ? 'bg-neon-green/10' : 'bg-neon-red/10';
+}
+
+export interface PeriodChange {
+  change: number;
+  changePercent: number;
+  referencePrice: number;
+}
+
+/**
+ * Change over the displayed candle window (7D/30D views), measured from the
+ * first candle's open to `currentPrice` — the convention the heatmap, top
+ * performers, and category panels already use. Returns null with fewer than
+ * two candles or a non-positive opening price so callers fall back to the
+ * quote's previous-close change.
+ */
+export function calculatePeriodChange(
+  candles: CandleData[] | undefined,
+  currentPrice: number,
+): PeriodChange | null {
+  if (!candles || candles.length < 2) { return null; }
+  const first = candles[0];
+  if (!first || !(first.o > 0)) { return null; }
+  const change = currentPrice - first.o;
+  return {
+    change,
+    changePercent: (change / first.o) * 100,
+    referencePrice: first.o,
+  };
 }
 
 export function formatTimestamp(timestamp: number): string {

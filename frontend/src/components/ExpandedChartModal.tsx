@@ -17,7 +17,7 @@ import { Tooltip as InfoTooltip } from './Tooltip';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { stockService } from '../services/stockService';
 import { STOCK_DISPLAY_NAMES } from '../types';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, calculatePeriodChange } from '../utils/format';
 
 import type { StockQuote, GapDetectionResult } from '../types';
 
@@ -136,7 +136,12 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
     return `${d}d ${h}h ${m}m`;
   };
 
-  const isPositive = quote.change >= 0;
+  // Header/stats change follows the selected range: 1D vs previous close
+  // (the quote), 7D/30D vs the first candle's open in the chart window.
+  const periodChange = timeRange === '1d' ? null : calculatePeriodChange(candles, quote.currentPrice);
+  const displayChange = periodChange?.change ?? quote.change;
+  const displayChangePercent = periodChange?.changePercent ?? quote.changePercent;
+  const isPositive = displayChange >= 0;
 
   return (
     <div
@@ -168,12 +173,17 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
               </span>
               <span className={`text-lg font-medium ${isPositive ? 'text-neon-green' : 'text-neon-red'}`}>
                 {isPositive ? '+' : ''}
-                {quote.change.toFixed(2)}
+                {displayChange.toFixed(2)}
                 {' '}
                 (
-                {quote.changePercent.toFixed(2)}
+                {displayChangePercent.toFixed(2)}
                 %)
               </span>
+              {periodChange && (
+                <span className="text-sm text-gray-400">
+                  {timeRange === '7d' ? 'past 7 days' : 'past 30 days'}
+                </span>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -344,8 +354,8 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
           <StatsPanel
             candles={candles}
             currentPrice={quote.currentPrice}
-            change={quote.change}
-            changePercent={quote.changePercent}
+            change={displayChange}
+            changePercent={displayChangePercent}
           />
         </div>
       </div>

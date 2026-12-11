@@ -2,6 +2,7 @@ import { isMarketOpen } from '@aipulse/shared';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import {
+  calculatePeriodChange,
   checkMarketOpen,
   formatChange,
   formatCurrency,
@@ -83,6 +84,28 @@ describe('formatChange / change colors', () => {
     expect(getChangeColor(-1)).toBe('text-neon-red');
     expect(getChangeBgColor(1)).toBe('bg-neon-green/10');
     expect(getChangeBgColor(-1)).toBe('bg-neon-red/10');
+  });
+});
+
+describe('calculatePeriodChange', () => {
+  const candle = (o: number, c: number) => ({ t: 0, o, h: Math.max(o, c), l: Math.min(o, c), c, v: 0 });
+
+  it('measures change from the first candle open to the current price', () => {
+    expect(calculatePeriodChange([candle(100, 105), candle(105, 110)], 110))
+      .toEqual({ change: 10, changePercent: 10, referencePrice: 100 });
+    expect(calculatePeriodChange([candle(100, 95), candle(95, 90)], 90))
+      .toEqual({ change: -10, changePercent: -10, referencePrice: 100 });
+  });
+
+  it('ignores later candles when fixing the reference price', () => {
+    expect(calculatePeriodChange([candle(100, 80), candle(80, 90)], 90)?.referencePrice).toBe(100);
+  });
+
+  it('returns null without at least two candles or a positive open', () => {
+    expect(calculatePeriodChange(undefined, 110)).toBeNull();
+    expect(calculatePeriodChange([], 110)).toBeNull();
+    expect(calculatePeriodChange([candle(100, 110)], 110)).toBeNull();
+    expect(calculatePeriodChange([candle(0, 110), candle(110, 110)], 110)).toBeNull();
   });
 });
 

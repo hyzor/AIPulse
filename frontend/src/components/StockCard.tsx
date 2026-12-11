@@ -9,7 +9,7 @@ import { Tooltip } from './Tooltip';
 import { useMarketStatus } from '../contexts/MarketStatusContext';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { STOCK_DISPLAY_NAMES, STOCK_CATEGORIES, STOCK_COUNTRIES } from '../types';
-import { formatCurrency, formatChange, getChangeColor, getChangeBgColor, getChangeLabel, getExchangeForSymbol, formatRelativeTime } from '../utils/format';
+import { formatCurrency, formatChange, getChangeColor, getChangeBgColor, getChangeLabel, getExchangeForSymbol, formatRelativeTime, calculatePeriodChange } from '../utils/format';
 
 import type { StockQuote, EarningsEvent } from '../types';
 
@@ -22,7 +22,7 @@ interface StockCardProps {
 
 export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }: StockCardProps) {
   const displayName = STOCK_DISPLAY_NAMES[quote.symbol] || quote.symbol;
-  const { getSymbolData } = useTimeRange();
+  const { getSymbolData, timeRange } = useTimeRange();
 
   const historicalData = getSymbolData(quote.symbol);
   const isLoading = historicalData?.loading ?? true;
@@ -45,10 +45,19 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
     ? chartPrice
     : quote.currentPrice;
 
-  // Calculate change based on display price vs previous close
-  const displayChange = displayPrice - quote.previousClose;
-  const displayChangePercent = (displayChange / quote.previousClose) * 100;
+  // 1D change is vs previous close; 7D/30D change is vs the first candle's
+  // open in the displayed window. Fall back to previous close while the
+  // longer-range candles are still loading (fewer than two available).
+  const periodChange = timeRange === '1d' ? null : calculatePeriodChange(candles, displayPrice);
+  const referencePrice = periodChange?.referencePrice ?? quote.previousClose;
+  const displayChange = displayPrice - referencePrice;
+  const displayChangePercent = referencePrice > 0 ? (displayChange / referencePrice) * 100 : 0;
   const displayIsPositive = displayChange >= 0;
+  const periodLabel = timeRange === '7d' ? 'past 7 days' : 'past 30 days';
+  const firstCandle = candles[0];
+  const changeTooltip = periodChange && firstCandle
+    ? `Change since ${new Date(firstCandle.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} open (${formatCurrency(referencePrice)}): ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`
+    : `Change from previous close: ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`;
 
   // Find category for this stock
   const category = Object.entries(STOCK_CATEGORIES).find(([_, symbols]) =>
@@ -134,7 +143,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
           <p className="text-sm text-gray-400 ml-7">{displayName}</p>
         </div>
         <div className="flex flex-col items-end gap-2 shrink-0">
-          <Tooltip content={`Change from previous close: ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`} position="left">
+          <Tooltip content={changeTooltip} position="left">
             <div className={`flex items-center gap-1 px-3 py-1.5 rounded-lg cursor-help ${getChangeBgColor(displayChange)}`}>
               {displayIsPositive
                 ? (
@@ -160,7 +169,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
           {displayChange >= 0 ? '+' : ''}
           {formatCurrency(displayChange)}
           {' '}
-          {getChangeLabel(quote.symbol, quote.timestamp)}
+          {periodChange ? periodLabel : getChangeLabel(quote.symbol, quote.timestamp)}
         </p>
         {/* Data freshness indicator - only relevant when market is open */}
         {freshnessText && freshnessTimestamp && (

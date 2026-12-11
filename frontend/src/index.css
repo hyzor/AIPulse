@@ -20,6 +20,13 @@ layer(base);
   --color-neon-green: #00ff88;
   --color-neon-red: #ff4757;
 
+  /* Brand colours sampled from the AIPulse logo (docs/aipulse-logo.jpg).
+     The logo cyan (#00edfc, modal colour of the "AI" letters) is visibly
+     brighter and more aqua than neon-blue #00d4ff (ΔE 19.2), so it gets its
+     own token; logo-muted is the tagline's muted grey-blue. */
+  --color-logo-cyan: #00edfc;
+  --color-logo-muted: #76949c;
+
   --font-mono: JetBrains Mono, Fira Code, monospace;
 
   --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;

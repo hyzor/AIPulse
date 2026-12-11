@@ -1,7 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 
 import { checkMarketOpen } from '../utils/format';
 import { isMarketHoliday, subscribe } from '../utils/marketHolidayCache';
+
+import type { ReactNode } from 'react';
 
 interface MarketStatusContextType {
   isMarketOpen: boolean;
@@ -148,7 +150,7 @@ function getNextTransitionTimestamp(): number | null {
   return getTimestampForET(targetYear, targetMonth, targetDay, targetHour, targetMinute);
 }
 
-export function MarketStatusProvider({ children }: { children: React.ReactNode }) {
+export function MarketStatusProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(() => checkMarketOpen('NASDAQ'));
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 

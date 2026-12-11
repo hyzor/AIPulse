@@ -23,6 +23,7 @@ import { finnhubService } from './services/finnhubService';
 import { finnhubWebSocketService } from './services/finnhubWebSocketService';
 import { redisService } from './services/redisService';
 import { logger } from './utils/logger';
+import { broadcastToSubscribers, sendToClient } from './utils/wsBroadcast';
 
 import type { WebSocketMessage, StockQuote, HealthStatus } from './types';
 import type WebSocket from 'ws';
@@ -227,11 +228,9 @@ const broadcastToSymbol = (symbol: string, data: StockQuote) => {
 
   const messageStr = JSON.stringify(message);
 
-  clients.forEach((subscribedSymbols, ws) => {
-    if (subscribedSymbols.has(symbol)) {
-      ws.send(messageStr);
-    }
-  });
+  // Guarded + pruned by broadcastToSubscribers (B9): only OPEN sockets are
+  // written to, and a dead client never aborts delivery to the rest.
+  broadcastToSubscribers(clients, symbol, messageStr);
 };
 
 // Broadcast historical data update to all subscribed clients
@@ -244,11 +243,7 @@ const broadcastHistoricalUpdate = (symbol: string) => {
 
   const messageStr = JSON.stringify(message);
 
-  clients.forEach((subscribedSymbols, ws) => {
-    if (subscribedSymbols.has(symbol)) {
-      ws.send(messageStr);
-    }
-  });
+  broadcastToSubscribers(clients, symbol, messageStr);
 };
 
 // Export for use by background collector
@@ -262,7 +257,7 @@ wss.on('connection', (ws) => {
   clients.set(ws, subscribedSymbols);
 
   // Send welcome message
-  ws.send(JSON.stringify({
+  sendToClient(ws, JSON.stringify({
     type: 'connected',
     message: 'Connected to AIPulse WebSocket',
     trackedStocks: TRACKED_STOCKS,
@@ -276,7 +271,7 @@ wss.on('connection', (ws) => {
       if (data.symbol && ['subscribe', 'unsubscribe', 'refresh'].includes(data.action)) {
         const wsSymbol = String(data.symbol).toUpperCase();
         if (!isTrackedStock(wsSymbol)) {
-          ws.send(JSON.stringify({
+          sendToClient(ws, JSON.stringify({
             type: 'error',
             symbol: wsSymbol,
             message: `Unknown symbol: ${wsSymbol}. Tracked symbols: ${TRACKED_STOCKS.join(', ')}`,
@@ -296,7 +291,7 @@ wss.on('connection', (ws) => {
 
         if (cachedResult) {
           // Send cached data immediately
-          ws.send(JSON.stringify({
+          sendToClient(ws, JSON.stringify({
             type: 'quote',
             symbol,
             data: cachedResult.quote,
@@ -305,7 +300,7 @@ wss.on('connection', (ws) => {
           // Indicate if data is stale (older than threshold)
           const isStale = cachedResult.quote.timestamp < Date.now() / 1000 - STALE_DATA_THRESHOLD;
           if (isStale) {
-            ws.send(JSON.stringify({
+            sendToClient(ws, JSON.stringify({
               type: 'info',
               symbol,
               message: 'Data may be stale. Click refresh for live data.',
@@ -314,7 +309,7 @@ wss.on('connection', (ws) => {
           }
         } else {
           // No cache available - background collector should populate it soon
-          ws.send(JSON.stringify({
+          sendToClient(ws, JSON.stringify({
             type: 'loading',
             symbol,
             message: 'Waiting for background data collection...',
@@ -359,7 +354,7 @@ wss.on('connection', (ws) => {
               }, 'api', freshQuote.timestamp * 1000); // Convert seconds to ms for storage
 
               // Confirm to requesting client
-              ws.send(JSON.stringify({
+              sendToClient(ws, JSON.stringify({
                 type: 'refreshed',
                 symbol,
                 data: freshQuote,
@@ -367,7 +362,7 @@ wss.on('connection', (ws) => {
               }));
             }
           } catch (error) {
-            ws.send(JSON.stringify({
+            sendToClient(ws, JSON.stringify({
               type: 'error',
               symbol,
               message: 'Failed to fetch live data. Using cached data.',
@@ -377,14 +372,14 @@ wss.on('connection', (ws) => {
           // No API capacity - serve from cache
           const cachedResult = await getCachedQuote(symbol);
           if (cachedResult) {
-            ws.send(JSON.stringify({
+            sendToClient(ws, JSON.stringify({
               type: 'quote',
               symbol,
               data: cachedResult.quote,
               message: 'API rate limit reached. Serving cached data.',
             }));
           } else {
-            ws.send(JSON.stringify({
+            sendToClient(ws, JSON.stringify({
               type: 'error',
               symbol,
               message: 'No data available and API rate limit reached. Please try again later.',
@@ -393,7 +388,7 @@ wss.on('connection', (ws) => {
         }
       }
     } catch (_error) {
-      ws.send(JSON.stringify({
+      sendToClient(ws, JSON.stringify({
         type: 'error',
         error: 'Invalid message format',
       }));

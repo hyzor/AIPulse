@@ -133,7 +133,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
           </div>
           <p className="text-sm text-gray-400 ml-7">{displayName}</p>
         </div>
-        <div className="flex flex-col items-end gap-2 flex-shrink-0">
+        <div className="flex flex-col items-end gap-2 shrink-0">
           <Tooltip content={`Change from previous close: ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`} position="left">
             <div className={`flex items-center gap-1 px-3 py-1.5 rounded-lg cursor-help ${getChangeBgColor(displayChange)}`}>
               {displayIsPositive
@@ -184,7 +184,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
           )
           : hasError
             ? (
-              <div className="h-full flex items-center justify-center bg-dark-800/50 rounded">
+              <div className="h-full flex items-center justify-center bg-dark-800/50 rounded-sm">
                 <span className="text-gray-500 text-xs">Chart unavailable</span>
               </div>
             )
@@ -201,7 +201,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
         <div className="flex justify-between items-center">
           <div className="flex items-center gap-2">
             <Tooltip content={`${category}: ${getCategoryDescription(category)}`} position="bottom">
-              <span className="text-xs text-gray-500 px-2 py-1 rounded bg-dark-800 flex items-center gap-1.5 cursor-help">
+              <span className="text-xs text-gray-500 px-2 py-1 rounded-sm bg-dark-800 flex items-center gap-1.5 cursor-help">
                 {categoryIcons[category]}
                 {category}
               </span>

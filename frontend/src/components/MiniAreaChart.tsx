@@ -61,7 +61,7 @@ export function MiniAreaChart({
   if (chartData.length === 0) {
     return (
       <div
-        className="flex items-center justify-center bg-dark-800/50 rounded px-2 w-full"
+        className="flex items-center justify-center bg-dark-800/50 rounded-sm px-2 w-full"
         style={{ height }}
         title="Historical chart data not available. Charts require time-series data which is collected over time or can be fetched from Finnhub API (requires paid tier)."
       >

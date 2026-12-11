@@ -179,7 +179,7 @@ const StockCell = React.memo(function StockCell({ stock, categoryBarColor, onCli
           flex flex-col items-center justify-center
           hover:scale-[1.03] hover:shadow-lg
           transition-all duration-200
-          focus:outline-none focus:ring-2 focus:ring-white/50
+          focus:outline-hidden focus:ring-2 focus:ring-white/50
           cursor-pointer
           min-h-[72px] md:min-h-[88px]
           w-full

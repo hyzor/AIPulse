@@ -400,7 +400,7 @@ export function CategoryPerformance({ stocks, variant = 'default' }: CategoryPer
           </div>
 
           {category.hasData ? (
-            <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <span className={`text-sm font-bold ${category.avgChangePercent >= 0 ? 'text-neon-green' : 'text-neon-red'}`}>
                 {formatPercent(category.avgChangePercent)}
               </span>

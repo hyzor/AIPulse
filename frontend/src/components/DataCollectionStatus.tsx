@@ -62,8 +62,8 @@ export function DataCollectionStatus() {
   if (loading) {
     return (
       <div className="bg-dark-800 border border-dark-700 rounded-lg p-4 animate-pulse">
-        <div className="h-4 bg-dark-700 rounded w-1/2 mb-2"></div>
-        <div className="h-3 bg-dark-700 rounded w-1/3"></div>
+        <div className="h-4 bg-dark-700 rounded-sm w-1/2 mb-2"></div>
+        <div className="h-3 bg-dark-700 rounded-sm w-1/3"></div>
       </div>
     );
   }
@@ -270,7 +270,7 @@ export function DataCollectionStatus() {
       {/* Stats by resolution */}
       <div className="flex flex-row gap-2 text-sm mb-3">
         <Tooltip content="Raw 1-minute price ticks collected from Finnhub API. Used for real-time quotes and processed into hourly candles for charts." position="top">
-          <div className={`flex flex-col p-2 rounded cursor-help border min-w-[100px] ${has1mData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
+          <div className={`flex flex-col p-2 rounded-sm cursor-help border min-w-[100px] ${has1mData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
             <span className="text-xs text-gray-500">1-Minute Points</span>
             <span className={`font-mono font-medium ${has1mData ? 'text-white' : 'text-gray-600'}`}>
               {totalCandles1m.toLocaleString()}
@@ -279,7 +279,7 @@ export function DataCollectionStatus() {
           </div>
         </Tooltip>
         <Tooltip content="1-hour OHLC candles processed from minute data by TimescaleDB continuous aggregates. Used for intraday charts." position="top">
-          <div className={`flex flex-col p-2 rounded cursor-help border min-w-[100px] ${has1hData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
+          <div className={`flex flex-col p-2 rounded-sm cursor-help border min-w-[100px] ${has1hData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
             <span className="text-xs text-gray-500">Hourly Candles</span>
             <span className={`font-mono font-medium ${has1hData ? 'text-neon-blue' : 'text-gray-600'}`}>
               {totalCandles1h.toLocaleString()}
@@ -288,7 +288,7 @@ export function DataCollectionStatus() {
           </div>
         </Tooltip>
         <Tooltip content="Daily OHLC candles aggregated from hourly data. Used for 7D and 30D historical views and trading day calculations." position="top">
-          <div className={`flex flex-col p-2 rounded cursor-help border min-w-[100px] ${has1dData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
+          <div className={`flex flex-col p-2 rounded-sm cursor-help border min-w-[100px] ${has1dData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
             <span className="text-xs text-gray-500">Daily Candles</span>
             <span className={`font-mono font-medium ${has1dData ? 'text-neon-green' : 'text-gray-600'}`}>
               {totalCandles1d.toLocaleString()}
@@ -306,7 +306,7 @@ export function DataCollectionStatus() {
             position="bottom"
             fullWidth
           >
-            <div className="flex items-center gap-2 py-2 px-3 bg-yellow-500/10 border border-yellow-500/30 rounded cursor-help">
+            <div className="flex items-center gap-2 py-2 px-3 bg-yellow-500/10 border border-yellow-500/30 rounded-sm cursor-help">
               <AlertTriangle className="w-4 h-4 text-yellow-400 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="text-xs text-yellow-300 font-medium">
@@ -323,7 +323,7 @@ export function DataCollectionStatus() {
 
       {/* No data warning */}
       {totalCandles1m === 0 && (
-        <div className="mt-3 py-2 px-3 bg-dark-700/50 border border-dark-600 rounded text-xs text-gray-400">
+        <div className="mt-3 py-2 px-3 bg-dark-700/50 border border-dark-600 rounded-sm text-xs text-gray-400">
           📊 Data collection is initializing. Historical charts will populate as market data is collected over time.
           Chart data requires either: (1) Time for auto-collection to build up candles, or (2) ENABLE_HISTORICAL_FETCH=true with paid Finnhub tier.
         </div>
@@ -331,7 +331,7 @@ export function DataCollectionStatus() {
 
       {/* Processing warning */}
       {totalCandles1m > 0 && totalCandles1h === 0 && (
-        <div className="mt-3 py-2 px-3 bg-dark-700/50 border border-dark-600 rounded text-xs text-gray-400">
+        <div className="mt-3 py-2 px-3 bg-dark-700/50 border border-dark-600 rounded-sm text-xs text-gray-400">
           ⏳ 1-minute data is being collected but 1-hour chart data is still processing.
           Continuous aggregates refresh every hour. Charts will appear once processing completes.
         </div>
@@ -371,7 +371,7 @@ export function DataCollectionStatus() {
             return (
               <Tooltip key={symbol} content={tooltipContent} position="top">
                 <span
-                  className={`text-xs px-2 py-1 rounded flex items-center gap-1 cursor-help ${
+                  className={`text-xs px-2 py-1 rounded-sm flex items-center gap-1 cursor-help ${
                     symbolStatus === 'chart-ready'
                       ? 'bg-neon-green/20 text-neon-green border border-neon-green/30'
                       : symbolStatus === 'data-only'

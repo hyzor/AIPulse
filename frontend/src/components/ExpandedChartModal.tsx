@@ -140,7 +140,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
@@ -225,7 +225,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                 )}
                 fullWidth
               >
-                <div className="flex items-center gap-2 py-2 px-3 bg-yellow-500/10 border border-yellow-500/30 rounded cursor-help">
+                <div className="flex items-center gap-2 py-2 px-3 bg-yellow-500/10 border border-yellow-500/30 rounded-sm cursor-help">
                   <AlertTriangle className="w-4 h-4 text-yellow-400 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-yellow-300 font-medium">
@@ -244,8 +244,8 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
               ? (
                 <div className="h-full flex items-center justify-center">
                   <div className="animate-pulse flex flex-col items-center">
-                    <div className="h-4 w-32 bg-dark-600 rounded mb-2"></div>
-                    <div className="h-3 w-24 bg-dark-600 rounded"></div>
+                    <div className="h-4 w-32 bg-dark-600 rounded-sm mb-2"></div>
+                    <div className="h-3 w-24 bg-dark-600 rounded-sm"></div>
                   </div>
                 </div>
               )

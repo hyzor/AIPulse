@@ -135,7 +135,7 @@ export function Tooltip({
   const tooltip = (
     <div
       className={`
-        fixed z-[9999] pointer-events-none
+        fixed z-9999 pointer-events-none
         transition-all duration-150 ease-out
         ${isVisible ? 'opacity-100' : 'opacity-0 translate-y-1'}
       `}

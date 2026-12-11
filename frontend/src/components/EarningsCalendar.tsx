@@ -80,10 +80,10 @@ export function EarningsCalendar({ events }: EarningsCalendarProps) {
               key={`skeleton-${i}`}
               className="flex items-center justify-between px-2 py-1.5 rounded-md bg-dark-700/20 border border-dark-700/30 animate-pulse"
             >
-              <div className="w-8 h-3 bg-dark-600/50 rounded" />
+              <div className="w-8 h-3 bg-dark-600/50 rounded-sm" />
               <div className="flex items-center gap-1.5">
-                <div className="w-5 h-3 bg-dark-600/50 rounded" />
-                <div className="w-8 h-3 bg-dark-600/50 rounded" />
+                <div className="w-5 h-3 bg-dark-600/50 rounded-sm" />
+                <div className="w-8 h-3 bg-dark-600/50 rounded-sm" />
               </div>
             </div>
           ))}
@@ -135,7 +135,7 @@ export function EarningsCalendar({ events }: EarningsCalendarProps) {
                   <div className="flex items-center justify-between px-2 py-1.5 rounded-md cursor-help transition-colors hover:bg-dark-700/50 bg-dark-700/30 border border-dark-700/50">
                     <span className="text-[11px] font-medium text-gray-300 shrink-0 mr-2">{event.symbol}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${getUrgencyBadge(daysUntil)}`}>
+                      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-bold border ${getUrgencyBadge(daysUntil)}`}>
                         {daysUntil === 0 ? 'TODAY' : daysUntil === 1 ? '1d' : `${daysUntil}d`}
                       </span>
                       <span className="text-[10px] text-gray-500">

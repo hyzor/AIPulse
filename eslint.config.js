@@ -27,6 +27,7 @@ export default [
       'eslint.config.js',
       'ecosystem.config.js',
       '**/vite.config.ts',
+      '**/vitest.config.ts',
     ],
   },
 

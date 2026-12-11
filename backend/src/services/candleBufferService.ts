@@ -18,8 +18,19 @@ export interface CandleBuffer {
   source: 'websocket' | 'api' | 'cache'; // Origin of the ticks aggregated into this bar
 }
 
+export type CandleVolumeKind = 'per-trade' | 'cumulative';
+
 export class CandleBufferService {
   private buffers: Map<string, CandleBuffer> = new Map();
+  // Last cumulative daily volume seen per symbol, from 'cumulative' ticks
+  // (Finnhub /quote `v`). REST samples arrive ~60s apart — typically one per
+  // minute — so the baseline must live on the service, not on the per-minute
+  // buffer: a per-minute baseline would see only one sample per bar and every
+  // bar would come out as volume 0. The delta between consecutive samples is
+  // attributed to the minute the later sample lands in, which is the best
+  // estimate sparse sampling allows (the same sampling error the OHLC prices
+  // in these bars already carry).
+  private lastCumulativeVolume: Map<string, number> = new Map();
   private l1ToRedisInterval: number;
   private redisToDbInterval: number;
   private l1ToRedisTimer: NodeJS.Timeout | null = null;
@@ -67,14 +78,30 @@ export class CandleBufferService {
     logger.info('[CandleBuffer] Persistence timers stopped');
   }
 
-  // Update with a new price tick
+  // Update with a new price tick.
+  //
+  // `volume` means different things per source, and the buffer must not treat
+  // them the same (B3):
+  // - 'per-trade' (Finnhub WebSocket trades): `volume` is the size of this
+  //   one trade, so it is added to the bar as-is.
+  // - 'cumulative' (Finnhub REST /quote `v`): `volume` is the cumulative
+  //   daily volume. Adding it per tick inflates the bar by roughly the whole
+  //   day's volume on every sample, so only the increase since the previous
+  //   cumulative sample for this symbol is added. The first cumulative sample
+  //   only sets the baseline and contributes 0 — the trades before it cannot
+  //   be attributed to any minute from a single snapshot.
+  // A decrease (day rollover, or a Finnhub correction) contributes 0 and
+  // re-bases, so the bar can never go negative from a cumulative sample.
   updatePrice(
     symbol: string,
     price: number,
     volume: number = 0,
     timestamp: number = Date.now(),
     source: 'websocket' | 'api' | 'cache' = 'api',
+    volumeKind: CandleVolumeKind = 'per-trade',
   ): void {
+    const incrementalVolume = this.toIncrementalVolume(symbol, volume, volumeKind);
+
     // Round timestamp to the minute (1m candles)
     const minuteTimestamp = Math.floor(timestamp / 60000) * 60000;
 
@@ -93,7 +120,7 @@ export class CandleBufferService {
         high: price,
         low: price,
         close: price,
-        volume,
+        volume: incrementalVolume,
         startTime: minuteTimestamp,
         updates: 1,
         source,
@@ -104,7 +131,7 @@ export class CandleBufferService {
       buffer.high = Math.max(buffer.high, price);
       buffer.low = Math.min(buffer.low, price);
       buffer.close = price;
-      buffer.volume += volume;
+      buffer.volume += incrementalVolume;
       buffer.updates++;
       // A real-time trade is the most authoritative source for a minute bar;
       // upgrade the source if a REST fallback sample created the buffer first.
@@ -112,6 +139,27 @@ export class CandleBufferService {
         buffer.source = source;
       }
     }
+  }
+
+  // Convert a tick's volume to the amount that belongs in this minute's bar.
+  private toIncrementalVolume(symbol: string, volume: number, volumeKind: CandleVolumeKind): number {
+    if (volumeKind === 'cumulative') {
+      const previous = this.lastCumulativeVolume.get(symbol);
+      this.lastCumulativeVolume.set(symbol, volume);
+      // No previous sample: this snapshot only establishes the baseline.
+      // A decrease re-bases without contributing (see updatePrice).
+      return previous === undefined ? 0 : Math.max(0, volume - previous);
+    }
+
+    // Per-trade volume also advances the cumulative baseline when one is
+    // known: Finnhub's daily cumulative includes every trade, so a later
+    // REST sample must not re-count trades the WebSocket already delivered
+    // (e.g. a manual refresh while WS mode is active).
+    const baseline = this.lastCumulativeVolume.get(symbol);
+    if (baseline !== undefined) {
+      this.lastCumulativeVolume.set(symbol, baseline + volume);
+    }
+    return volume;
   }
 
   // Flush a single buffer to Redis

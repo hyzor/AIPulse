@@ -157,6 +157,137 @@ describe('CandleBufferService.updatePrice', () => {
   });
 });
 
+describe('CandleBufferService.updatePrice with cumulative volume (B3)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAddCandle.mockResolvedValue(undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('adds only the increase between cumulative daily samples, not the raw totals', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    // Realistic REST /quote sequence: cumulative daily volume within one minute.
+    service.updatePrice('NVDA', 150, 1000000, base + 1000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 151, 1000500, base + 20000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 152, 1001200, base + 40000, 'api', 'cumulative');
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledTimes(1);
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({
+      // 1,200 shares traded in this minute — not 3,001,700 (the raw sum).
+      volume: 1200,
+    }));
+  });
+
+  it('attributes the delta to the minute the later sample lands in', async () => {
+    const service = new CandleBufferService();
+    const minuteOne = new Date('2026-01-05T15:00:00Z').getTime();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+
+    // First sample of the day only sets the baseline; its bar has no
+    // attributable volume yet.
+    service.updatePrice('NVDA', 150, 1000000, minuteOne + 5000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 151, 1001200, minuteTwo + 5000, 'api', 'cumulative');
+    // The rollover flush is fire-and-forget; let it settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledTimes(2);
+    expect(mockAddCandle).toHaveBeenNthCalledWith(1, 'NVDA', expect.objectContaining({
+      time: minuteOne,
+      volume: 0,
+    }));
+    expect(mockAddCandle).toHaveBeenNthCalledWith(2, 'NVDA', expect.objectContaining({
+      time: minuteTwo,
+      volume: 1200,
+    }));
+  });
+
+  it('adds nothing when the cumulative volume is unchanged between samples', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    service.updatePrice('NVDA', 150, 1000000, base + 1000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 150, 1000000, base + 20000, 'api', 'cumulative');
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({
+      volume: 0,
+    }));
+  });
+
+  it('re-bases on a cumulative decrease instead of going negative', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    // Day rollover (or a Finnhub correction): the daily total drops.
+    service.updatePrice('NVDA', 150, 1000000, base + 1000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 150, 500, base + 20000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 151, 1200, base + 40000, 'api', 'cumulative');
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({
+      // 0 for the reset sample + 700 traded since the new baseline.
+      volume: 700,
+    }));
+  });
+
+  it('does not double-count WebSocket trades when a REST sample follows them', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    // REST seed sets the cumulative baseline for the day.
+    service.updatePrice('NVDA', 150, 1000000, base + 1000, 'api', 'cumulative');
+    // Two per-trade WebSocket ticks: 300 shares, counted once.
+    service.updatePrice('NVDA', 151, 100, base + 2000, 'websocket');
+    service.updatePrice('NVDA', 152, 200, base + 3000, 'websocket');
+    // A later REST sample whose daily total includes those 300 shares must
+    // only add the 200 shares traded outside the WebSocket feed.
+    service.updatePrice('NVDA', 152, 1000500, base + 40000, 'api', 'cumulative');
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({
+      volume: 500,
+    }));
+  });
+
+  it('per-trade WebSocket volume still accumulates directly', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    service.updatePrice('NVDA', 150, 100, base + 1000, 'websocket');
+    service.updatePrice('NVDA', 152, 50, base + 20000, 'websocket');
+    service.updatePrice('NVDA', 149, 200, base + 40000, 'websocket');
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({
+      volume: 350,
+    }));
+  });
+
+  it('re-flushing the same buffer writes the same volume, never a doubled one', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    service.updatePrice('NVDA', 150, 1000000, base + 1000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 151, 1001200, base + 20000, 'api', 'cumulative');
+
+    await service.flushL1ToRedis();
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledTimes(2);
+    expect(mockAddCandle).toHaveBeenNthCalledWith(1, 'NVDA', expect.objectContaining({ volume: 1200 }));
+    expect(mockAddCandle).toHaveBeenNthCalledWith(2, 'NVDA', expect.objectContaining({ volume: 1200 }));
+  });
+});
+
 describe('CandleBufferService.flushRedisToDatabase', () => {
   beforeEach(() => {
     vi.clearAllMocks();

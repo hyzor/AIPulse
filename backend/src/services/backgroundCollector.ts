@@ -220,12 +220,18 @@ class BackgroundCollector {
         // Update candle buffers
         for (const quote of quotes) {
           if (quote) {
-            // Update candle buffer for historical chart data
+            // Update candle buffer for historical chart data.
+            // Finnhub /quote `v` is the cumulative daily volume, so the
+            // buffer adds only the increase since the previous sample (B3) —
+            // adding the raw value per tick would inflate every 1m bar by
+            // roughly the whole day's volume.
             candleBufferService.updatePrice(
               quote.symbol,
               quote.currentPrice,
               quote.volume,
               Date.now(),
+              'api',
+              'cumulative',
             );
 
             // Update latest quote for real-time chart endpoint

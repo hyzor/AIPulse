@@ -405,7 +405,10 @@ class FinnhubWebSocketService {
     this.lastBarMinute.set(trade.s, minuteBucket);
 
     // Feed the minute-candle buffer (true trade aggregation; every storage layer
-    // dedupes by (symbol, minute), so partial flushes are safe)
+    // dedupes by (symbol, minute), so partial flushes are safe). Finnhub
+    // trade `v` is the size of this one trade, so the default 'per-trade'
+    // volume kind adds it as-is — unlike REST /quote `v`, it is NOT a
+    // cumulative daily total (B3).
     candleBufferService.updatePrice(trade.s, trade.p, trade.v, trade.t, 'websocket');
 
     // Notify chart subscribers once per minute per symbol (frontend refetch)

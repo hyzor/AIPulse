@@ -1,4 +1,4 @@
-import { Activity, RefreshCw, CheckCircle, AlertCircle, Clock } from 'lucide-react';
+import { RefreshCw, CheckCircle, AlertCircle, Clock } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
 import { TimeRangeToggle } from './TimeRangeToggle';
@@ -49,17 +49,23 @@ export function Header({ lastUpdate, onRefresh, isLoading }: HeaderProps) {
           <Tooltip content="AIPulse tracks 15 AI-related stocks in real-time from NYSE/NASDAQ. Data from Finnhub via WebSocket and REST API." position="bottom">
             <div className="flex items-center gap-3 cursor-help">
               <div className="relative">
-                <div className="w-10 h-10 bg-linear-to-br from-neon-blue to-neon-purple rounded-lg flex items-center justify-center">
-                  <Activity className="w-6 h-6 text-white" />
+                {/* Logo mark: the pulse line from docs/aipulse-logo.jpg, rising
+                    into an arrow, in the logo's cyan on the dark header background.
+                    No tile, no gradient — the logo has no purple. */}
+                <div className="w-10 h-10 flex items-center justify-center">
+                  <svg viewBox="0 0 40 40" className="h-9 w-9 text-logo-cyan" fill="none" aria-hidden="true">
+                    <path d="M3 27H11l4-7 5 7 12-16" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M32 11l-5.5.5M32 11l-1.5 5.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </div>
                 <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-neon-green rounded-full border-2 border-dark-800"></div>
               </div>
               <div>
-                <h1 className="text-xl font-bold text-white tracking-tight">
-                  AI
-                  <span className="text-neon-blue">Pulse</span>
+                <h1 className="text-xl font-bold tracking-tight">
+                  <span className="text-logo-cyan">AI</span>
+                  <span className="text-white">Pulse</span>
                 </h1>
-                <p className="text-xs text-gray-400 hidden sm:block">Real-time AI Stock Monitor</p>
+                <p className="text-xs text-logo-muted hidden sm:block tracking-[0.2em] uppercase">AI Stock Monitoring</p>
               </div>
             </div>
           </Tooltip>

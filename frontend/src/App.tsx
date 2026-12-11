@@ -108,33 +108,22 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
     setSelectedSymbol(null);
   };
 
-  // Live refresh - fetches fresh data for ALL stocks from API (if capacity available)
+  // Live refresh - fetches fresh data for ALL stocks in one request (B10).
+  // The backend sweeps all symbols server-side, cache-aware and batched, so
+  // one click costs at most the number of symbols with stale cache instead
+  // of 15 parallel per-symbol refreshes (~15 Finnhub tokens in one burst).
   const refreshAllStocks = useCallback(async () => {
     setIsLoading(true);
     try {
-      // Fetch fresh data for all stocks via the refresh endpoint
-      // This will update all stocks if API capacity is available
-      const refreshPromises = [...TRACKED_STOCKS].map(async (symbol) => {
-        try {
-          const result = await stockService.refreshStock(symbol);
-          if (result.success && result.data) {
-            return { symbol, data: result.data, cached: result.cached };
-          }
-          return null;
-        } catch {
-          return null;
-        }
-      });
-
-      const results = await Promise.all(refreshPromises);
-      const successfulRefreshes = results.filter((r) => r !== null);
+      const result = await stockService.refreshAllStocks();
+      const successfulRefreshes = result.results.filter((r) => r.success && r.data);
 
       // Update stocks map with refreshed data
       if (successfulRefreshes.length > 0) {
         setStocks((prev) => {
           const newMap = new Map(prev);
           successfulRefreshes.forEach((item) => {
-            if (item) {
+            if (item.data) {
               newMap.set(item.symbol, item.data);
             }
           });
@@ -143,17 +132,12 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
         setLastUpdate(new Date());
       }
 
-      // Calculate results
-      const freshCount = successfulRefreshes.filter((r) => r && !r.cached).length;
-      const cachedCount = successfulRefreshes.length - freshCount;
-      const failedCount = TRACKED_STOCKS.length - successfulRefreshes.length;
-
-      logger.info(`[Refresh] ${freshCount} live, ${cachedCount} cached, ${failedCount} failed`);
+      logger.info(`[Refresh] ${result.freshCount} live, ${result.cachedCount} cached, ${result.failedCount} failed`);
 
       // Refresh rate limit status
       await fetchRateLimit();
 
-      return { freshCount, cachedCount, failedCount };
+      return { freshCount: result.freshCount, cachedCount: result.cachedCount, failedCount: result.failedCount };
     } catch (err) {
       logger.error('Failed to refresh stocks:', err);
       return { freshCount: 0, cachedCount: 0, failedCount: TRACKED_STOCKS.length };

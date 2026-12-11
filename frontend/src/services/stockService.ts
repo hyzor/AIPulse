@@ -1,4 +1,4 @@
-import type { ApiResponse, StockQuote, StockProfile, RateLimitStatus, HistoryResponse, TimeRange, NextTradingDayInfo, TodayStatus, EarningsEvent, GapDetectionResult, GapSummary } from '../types';
+import type { ApiResponse, StockQuote, StockProfile, RateLimitStatus, HistoryResponse, TimeRange, NextTradingDayInfo, TodayStatus, EarningsEvent, GapDetectionResult, GapSummary, RefreshAllResult } from '../types';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 
@@ -103,6 +103,35 @@ class StockService {
     }
 
     return data;
+  }
+
+  /**
+   * Refresh all tracked stocks in one request (B10). The backend sweeps all
+   * symbols server-side — cache-aware and batched — so one click costs at
+   * most the number of symbols with stale cache instead of 15 parallel
+   * per-symbol refreshes.
+   */
+  async refreshAllStocks(): Promise<RefreshAllResult & { rateLimit?: RateLimitStatus }> {
+    const response = await fetch(`${API_URL}/api/stocks/refresh-all`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to refresh stocks');
+    }
+
+    return {
+      results: data.data,
+      freshCount: data.freshCount,
+      cachedCount: data.cachedCount,
+      failedCount: data.failedCount,
+      rateLimit: data.rateLimit,
+    };
   }
 
   async getNextTradingDay(): Promise<NextTradingDayInfo> {

@@ -71,7 +71,14 @@ function write(level: LogLevel, message: string, args: unknown[]): void {
     if (args.length > 0) {
       entry.meta = args.map(formatArg);
     }
-    console.log(JSON.stringify(entry));
+    try {
+      console.log(JSON.stringify(entry));
+    } catch {
+      // A circular (or otherwise unserialisable) arg must never make logging
+      // throw — especially from inside a catch block. Fall back to the
+      // human-readable line, whose formatter already guards serialisation.
+      console.log(formatHuman(level, timestamp, message, args));
+    }
     return;
   }
   const line = formatHuman(level, timestamp, message, args);

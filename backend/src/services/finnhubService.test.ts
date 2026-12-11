@@ -172,12 +172,24 @@ describe('finnhubService.getStockSplits', () => {
     expect(splits).toEqual([{ symbol: 'SNDK', date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
   });
 
-  it('returns null on the premium-only 403 (free plan) instead of throwing', async () => {
+  it('throws on the premium-only 403 (free plan) so the caller can back off', async () => {
     fetchMock.mockResolvedValue({
       ok: false,
       status: 403,
       statusText: 'Forbidden',
       json: async () => ({ error: 'You don\'t have access to this resource.' }),
+    });
+
+    await expect(finnhubService.getStockSplits('SNDK', '2024-01-01', '2026-12-12'))
+      .rejects.toThrow('Finnhub API error: 403');
+  });
+
+  it('returns null on a transient failure (rate limit) instead of throwing', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: 'Too Many Requests',
+      json: async () => ({ error: 'Rate limit exceeded.' }),
     });
 
     const splits = await finnhubService.getStockSplits('SNDK', '2024-01-01', '2026-12-12');

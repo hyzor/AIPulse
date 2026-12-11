@@ -57,8 +57,23 @@ describe('splitService.getSplits', () => {
   });
 
   it('falls back to the registry when the API is unavailable (premium-only 403) and never throws', async () => {
-    // finnhubService returns null on any fetch error, including the 403
-    // the free plan gets from /stock/split.
+    // finnhubService re-throws the premium-only 403 so the caller can
+    // back off; every other failure returns null instead.
+    mockGetStockSplits.mockRejectedValue(new Error('Finnhub API error: 403 - Forbidden'));
+
+    const service = new SplitService();
+    const splits = await service.getSplits('SNDK');
+
+    expect(splits).toEqual([SNDK_SPLIT]);
+
+    // Backoff: after the 403 the API is not retried, even with a cold cache.
+    cacheService.flush();
+    const again = await service.getSplits('SNDK');
+    expect(again).toEqual([SNDK_SPLIT]);
+    expect(mockGetStockSplits).toHaveBeenCalledTimes(1);
+  });
+
+  it('does NOT back off on a transient failure (null) — the API is retried on the next cache expiry', async () => {
     mockGetStockSplits.mockResolvedValue(null);
 
     const service = new SplitService();
@@ -66,11 +81,11 @@ describe('splitService.getSplits', () => {
 
     expect(splits).toEqual([SNDK_SPLIT]);
 
-    // Backoff: after the failure the API is not retried, even with a cold cache.
+    // No backoff was set: with a cold cache the API is called again.
     cacheService.flush();
     const again = await service.getSplits('SNDK');
     expect(again).toEqual([SNDK_SPLIT]);
-    expect(mockGetStockSplits).toHaveBeenCalledTimes(1);
+    expect(mockGetStockSplits).toHaveBeenCalledTimes(2);
   });
 
   it('returns an empty list (not an error) for a symbol with no splits anywhere', async () => {

@@ -92,7 +92,15 @@ export function adjustCandleForSplits<T extends CandleData>(candle: T, splits: S
   };
 }
 
-/** Adjust a whole series; candles with no applicable split pass through. */
+/**
+ * Adjust a whole series; candles with no applicable split pass through.
+ *
+ * NOTE: splits are NOT filtered by symbol here — the caller must pass
+ * only the splits for these candles' symbol (the history handler does
+ * this via splitService.getSplits(symbol)). Passing another symbol's
+ * splits would wrongly adjust these candles, so this is caller discipline
+ * by design, not an oversight.
+ */
 export function adjustCandlesForSplits<T extends CandleData>(candles: T[], splits: StockSplit[]): T[] {
   if (splits.length === 0 || candles.length === 0) { return candles; }
   return candles.map((candle) => adjustCandleForSplits(candle, splits));

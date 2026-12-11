@@ -62,10 +62,11 @@ export class SplitService {
 
     // Slow path: try the API (unless it already told us no), then merge
     // with the registry so a premium-only 403 never leaves a symbol
-    // without its known splits.
+    // without its known splits. The backoff below is service-wide — one
+    // flag on this singleton, shared by every symbol — not per-symbol.
     let merged = registrySplits;
     if (Date.now() < this.apiUnavailableUntil) {
-      logger.info(`[Splits] Finnhub /stock/split in backoff for ${upperSymbol} — serving registry only`);
+      logger.info(`[Splits] Finnhub /stock/split in service-wide backoff until ${new Date(this.apiUnavailableUntil).toISOString()} — serving registry only for ${upperSymbol}`);
     } else {
       try {
         const to = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -73,13 +74,22 @@ export class SplitService {
         if (apiSplits !== null) {
           merged = dedupeSplits([...registrySplits, ...apiSplits]);
         } else {
-          // Null means the call failed — most likely the premium-only 403
-          // on the free plan. Back off instead of retrying every request.
-          this.apiUnavailableUntil = Date.now() + API_BACKOFF_MS;
-          logger.warn(`[Splits] Finnhub /stock/split unavailable for ${upperSymbol} (premium endpoint) — serving registry only for 7 days`);
+          // Null is a transient failure (rate limit, network) — serve the
+          // registry, but do NOT back off: the API is retried on the next
+          // cache expiry (at most one token per symbol per day). Only the
+          // premium-only 403 below earns the 7-day backoff.
+          logger.warn(`[Splits] Split fetch failed transiently for ${upperSymbol} — serving registry only, will retry on next cache expiry`);
         }
       } catch (error) {
-        logger.warn(`[Splits] Split fetch failed for ${upperSymbol}, serving registry only:`, error);
+        if (error instanceof Error && error.message.startsWith('Finnhub API error: 403')) {
+          // Premium-only endpoint on the free plan: it will never work on
+          // this key, so back off for a week instead of burning a token
+          // on every request. The registry still answers in the meantime.
+          this.apiUnavailableUntil = Date.now() + API_BACKOFF_MS;
+          logger.warn('[Splits] Finnhub /stock/split is premium-only (403) — serving registry only, service-wide backoff for 7 days');
+        } else {
+          logger.warn(`[Splits] Split fetch failed for ${upperSymbol}, serving registry only:`, error);
+        }
       }
     }
 

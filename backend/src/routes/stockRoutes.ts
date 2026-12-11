@@ -17,8 +17,13 @@ import { logger } from '../utils/logger';
 import type { HistoryResponse, CandleData, FlushResult, StockSplit } from '../types';
 
 /**
- * Aggregate 1m candles to a higher resolution (5m, 10m, 30m, 4h)
- * This is used when merging Redis 1m data with DB data for chart freshness
+ * Aggregate candles to a higher resolution (5m, 10m, 30m, 4h, 1d).
+ * This is used when merging Redis 1m data with DB data for chart freshness,
+ * and to build daily bars from adjusted 1h rows (see the history handler:
+ * native 1d aggregates bucket by UTC day, which mis-dates the split
+ * ex-date bucket). Buckets are UTC-aligned; for 1d that is sound because
+ * a trading session (09:30-16:00 ET) never crosses a UTC midnight, so all
+ * of one session's candles land in one daily bucket.
  */
 function aggregateCandles(candles: CandleData[], targetResolution: string): CandleData[] {
   const resolutionMs: Record<string, number> = {
@@ -26,6 +31,7 @@ function aggregateCandles(candles: CandleData[], targetResolution: string): Cand
     '10m': 10 * 60 * 1000,
     '30m': 30 * 60 * 1000,
     '4h': 4 * 60 * 60 * 1000,
+    '1d': 24 * 60 * 60 * 1000,
   };
 
   const bucketSize = resolutionMs[targetResolution];
@@ -335,6 +341,16 @@ router.get('/stocks/:symbol/history', async (req, res) => {
   const generatedResolutions = ['5m', '10m', '30m', '4h'];
   const isGeneratedResolution = generatedResolutions.includes(resolution);
 
+  // Resolution to fetch from the DB. Native '1d' aggregates bucket by UTC
+  // day, so the split ex-date bucket starts 2026-11-20 00:00Z = 19:00 ET
+  // on 19 Nov — its ET date is before the ex-date, so split adjustment
+  // divides it a second time (PR #47 review: the 20 Nov SNDK bar read
+  // 10.12 instead of 80.98, a new -89%/+705% cliff). So '1d' is generated
+  // from 1h rows instead, like the other generated resolutions: hourly UTC
+  // buckets align to ET hours, so per-candle dating is sound, and the
+  // daily bar is built from already-adjusted hours. ~1.6k rows/symbol/year.
+  const dbResolution = resolution === '1d' ? '1h' : resolution;
+
   try {
     // Check what data range we have in DB
     const dataRange = await databaseService.getDataRange(uppercaseSymbol);
@@ -350,7 +366,9 @@ router.get('/stocks/:symbol/history', async (req, res) => {
       // We'll merge with Redis and aggregate in JS for fresh data
       dbCandles = await databaseService.getCandles(uppercaseSymbol, from, to, '1m');
     } else {
-      dbCandles = await databaseService.getCandles(uppercaseSymbol, from, to, resolution);
+      // '1h' fetches the hourly aggregates; '1d' fetches 1h too (see
+      // dbResolution above) and is aggregated to days after adjustment.
+      dbCandles = await databaseService.getCandles(uppercaseSymbol, from, to, dbResolution);
     }
 
     // If no data in DB and Finnhub is configured, fetch from API
@@ -405,7 +423,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
             await databaseService.insertCandles1m(dbFormatCandles);
 
             // Re-fetch from DB to get the stored data
-            dbCandles = await databaseService.getCandles(uppercaseSymbol, from, now, resolution);
+            dbCandles = await databaseService.getCandles(uppercaseSymbol, from, now, dbResolution);
             fetchedFromApi = true;
 
             logger.info(`[API] Stored ${dbCandles.length} candles for ${uppercaseSymbol}`);
@@ -493,9 +511,11 @@ router.get('/stocks/:symbol/history', async (req, res) => {
       }
     }
 
-    // If we need to aggregate to a higher resolution (5m, 10m, 30m, 4h), do it now
+    // If we need to aggregate to a higher resolution (5m, 10m, 30m, 4h, 1d),
+    // do it now. '1d' is aggregated from the adjusted 1h rows fetched above
+    // (see dbResolution) — never from the native UTC-bucketed 1d aggregates.
     let finalCandles = adjustedCandles;
-    if (isGeneratedResolution && adjustedCandles.length > 0) {
+    if ((isGeneratedResolution || resolution === '1d') && adjustedCandles.length > 0) {
       finalCandles = aggregateCandles(adjustedCandles, resolution);
     }
 

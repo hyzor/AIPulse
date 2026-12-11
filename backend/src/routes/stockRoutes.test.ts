@@ -99,6 +99,22 @@ async function getHistory(query: string): Promise<{ status: number; body: Record
   }
 }
 
+// Hourly SNDK rows across the ex-date, as stock_candles_1h_aggregation
+// returns them — raw live-collected prices. Two hours per session; the
+// last hour's close is the session close. Raw daily closes: 19 Nov 746.48,
+// 20 Nov 80.98, 23 Nov 81.48 (the reviewer's prod 1d rows; the 21 Nov label
+// in the review is a Saturday, so the next session is Monday 23 Nov).
+function sndks1h(): StockCandle[] {
+  return [
+    { time: new Date('2026-11-19T14:00:00Z'), symbol: 'SNDK', open: 740, high: 745, low: 739, close: 744, volume: 400_000, source: 'api' },
+    { time: new Date('2026-11-19T20:00:00Z'), symbol: 'SNDK', open: 744, high: 748, low: 742, close: 746.48, volume: 600_000, source: 'api' },
+    { time: new Date('2026-11-20T14:00:00Z'), symbol: 'SNDK', open: 94, high: 95, low: 93, close: 94.5, volume: 4_000_000, source: 'api' },
+    { time: new Date('2026-11-20T20:00:00Z'), symbol: 'SNDK', open: 94.5, high: 95, low: 78.5, close: 80.98, volume: 5_000_000, source: 'api' },
+    { time: new Date('2026-11-23T14:00:00Z'), symbol: 'SNDK', open: 80.5, high: 81, low: 80, close: 80.8, volume: 3_000_000, source: 'api' },
+    { time: new Date('2026-11-23T20:00:00Z'), symbol: 'SNDK', open: 80.8, high: 82, low: 80.5, close: 81.48, volume: 4_000_000, source: 'api' },
+  ];
+}
+
 describe('GET /api/stocks/:symbol/history split adjustment', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,6 +140,8 @@ describe('GET /api/stocks/:symbol/history split adjustment', () => {
 
     expect(status).toBe(200);
     expect(body.success).toBe(true);
+    // 1d is generated from 1h rows, never fetched as native 1d aggregates.
+    expect(mockDbGetCandles).toHaveBeenCalledWith('SNDK', expect.any(Date), expect.any(Date), '1h');
     const candles = body.data.candles as Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>;
     expect(candles).toHaveLength(4);
     // 19 Nov close: 755.16 / 8 = 94.395 — not 755.16.
@@ -179,5 +197,54 @@ describe('GET /api/stocks/:symbol/history split adjustment', () => {
     expect(status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.data.candles).toHaveLength(4);
+  });
+
+  it('does not double-adjust the ex-date daily bar: 1d is generated from adjusted 1h rows (90d, 1d)', async () => {
+    // Regression test for the PR #47 review: the native 1d aggregates
+    // bucket by UTC day, so the ex-date bucket (2026-11-20 00:00Z = 19:00
+    // ET on 19 Nov) was divided by 8 a second time — the 20 Nov bar read
+    // 10.12 instead of 80.98, a new -89%/+705% cliff. The handler now
+    // fetches 1h rows and aggregates to days after adjusting, so the
+    // ex-date bar is never divided.
+    //
+    // The mock is resolution-aware: asked for '1d' it returns the actual
+    // prod UTC-bucketed daily rows (what the old code consumed); asked for
+    // '1h' it returns the hourly rows the new code consumes. On the old
+    // code this test fails with the 20 Nov close at 10.12.
+    mockDbGetCandles.mockImplementation((_symbol: string, _from: Date, _to: Date, resolution: string) => {
+      if (resolution === '1d') {
+        // Prod stock_candles_1d_aggregation rows, raw: 19 Nov close 746.48
+        // (= 93.31 x 8), 20 Nov 80.98, 23 Nov 81.48.
+        return Promise.resolve([
+          { time: new Date('2026-11-19T00:00:00Z'), symbol: 'SNDK', open: 740, high: 752, low: 738, close: 746.48, volume: 1_000_000, source: 'api' },
+          { time: new Date('2026-11-20T00:00:00Z'), symbol: 'SNDK', open: 94, high: 95, low: 78.5, close: 80.98, volume: 9_000_000, source: 'api' },
+          { time: new Date('2026-11-23T00:00:00Z'), symbol: 'SNDK', open: 80.5, high: 82, low: 80, close: 81.48, volume: 8_000_000, source: 'api' },
+        ]);
+      }
+      return Promise.resolve(sndks1h());
+    });
+    mockGetSplits.mockResolvedValue([SNDK_SPLIT]);
+
+    const { status, body } = await getHistory('range=90d&resolution=1d&now=1797028800000');
+
+    expect(status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.data.resolution).toBe('1d');
+    // The handler must fetch 1h, never the native 1d aggregates.
+    expect(mockDbGetCandles).toHaveBeenCalledWith('SNDK', expect.any(Date), expect.any(Date), '1h');
+    const candles = body.data.candles as Array<{ t: number; o: number; h: number; l: number; c: number; v: number }>;
+    expect(candles).toHaveLength(3);
+    // 19 Nov (Thu): adjusted — 746.48 / 8 = 93.31.
+    expect(candles[0].c).toBeCloseTo(93.31, 2);
+    expect(candles[0].v).toBe(8_000_000);
+    // 20 Nov (Fri, ex-date): NOT divided again — 80.98, not 10.12.
+    expect(candles[1].c).toBeCloseTo(80.98, 2);
+    expect(candles[1].v).toBe(9_000_000);
+    // 23 Nov (Mon): untouched.
+    expect(candles[2].c).toBeCloseTo(81.48, 2);
+    // No relocated cliff: the moves are the real ones, not -89%/+705%.
+    expect(candles[1].c / candles[0].c - 1).toBeCloseTo(-0.132, 2);
+    expect(candles[2].c / candles[1].c - 1).toBeCloseTo(0.006, 2);
+    expect(body.meta.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
   });
 });

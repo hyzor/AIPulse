@@ -8,6 +8,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
+  ReferenceLine,
   type TooltipContentProps,
 } from 'recharts';
 
@@ -17,9 +18,12 @@ import { Tooltip as InfoTooltip } from './Tooltip';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { stockService } from '../services/stockService';
 import { STOCK_DISPLAY_NAMES } from '../types';
+import { getXAxisTickInterval } from '../utils/chartTicks';
 import { formatCurrency, calculatePeriodChange } from '../utils/format';
+import { getSplitMarkers } from '../utils/splitMarkers';
 
 import type { StockQuote, GapDetectionResult } from '../types';
+import type { SplitMarker } from '../utils/splitMarkers';
 
 interface ExpandedChartModalProps {
   symbol: string | null;
@@ -32,6 +36,41 @@ interface ChartPoint {
   c: number;
   formattedTime: string;
   formattedPrice: string;
+}
+
+/**
+ * Label chip for a split marker line. Recharts clones this element with
+ * the computed label position (x, y) for `insideTop`, so the chip sits at
+ * the top of the line. The chip is anchored by the marker: centred on the
+ * line normally, pushed to the right of the line near the left edge and to
+ * the left near the right edge, so it never hangs off the plot area.
+ *
+ * Colours are the logo palette — cyan #00edfc on dark navy #060d17 — the
+ * same tokens the header uses (--color-logo-cyan, --color-logo-muted).
+ * Raw hex is used here because these are SVG attributes, not Tailwind
+ * classes.
+ */
+const SPLIT_CHIP_WIDTH = 104;
+const SPLIT_CHIP_HEIGHT = 36;
+
+function SplitMarkerChip({ x, y, marker }: {
+  x?: number;
+  y?: number;
+  marker: SplitMarker;
+}) {
+  if (x === undefined || y === undefined) { return null; }
+
+  const halfWidth = SPLIT_CHIP_WIDTH / 2;
+  const rectX = marker.anchor === 'start' ? 6 : marker.anchor === 'end' ? -SPLIT_CHIP_WIDTH - 6 : -halfWidth;
+  const textX = rectX + halfWidth;
+
+  return (
+    <g transform={`translate(${x},${y + 4})`}>
+      <rect x={rectX} y={0} width={SPLIT_CHIP_WIDTH} height={SPLIT_CHIP_HEIGHT} rx={6} fill="#060d17" stroke="#00edfc" strokeWidth={1} />
+      <text x={textX} y={15} textAnchor="middle" fill="#00edfc" fontSize={12} fontWeight={700}>{marker.label}</text>
+      <text x={textX} y={30} textAnchor="middle" fill="#76949c" fontSize={10}>{marker.dateLabel}</text>
+    </g>
+  );
 }
 
 export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModalProps) {
@@ -93,6 +132,17 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
       formattedPrice: `$${candle.c.toFixed(2)}`,
     }));
   }, [candles]);
+
+  // Split markers: one prominent labelled line per split in view, from the
+  // splits the backend adjusted these candles for (history meta). Markers
+  // and candles come from the same response, so they can never disagree
+  // about which splits were applied.
+  const splits = historicalData?.splitsApplied ?? [];
+  const splitMarkers = useMemo(() => getSplitMarkers(splits, candles), [splits, candles]);
+  const splitMarkerByX = useMemo(
+    () => new Map(splitMarkers.map((marker) => [marker.x, marker])),
+    [splitMarkers],
+  );
 
   const trend = useMemo(() => {
     if (chartData.length < 2) { return 'neutral'; }
@@ -297,6 +347,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.5} />
                         <XAxis
                           dataKey="t"
+                          interval={getXAxisTickInterval(chartData.length, timeRange)}
                           tickFormatter={(value) => {
                             const date = new Date(value);
                             return timeRange === '30d'
@@ -320,6 +371,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                           content={({ active, payload }: TooltipContentProps) => {
                             if (active && payload?.length) {
                               const point = payload[0].payload as ChartPoint;
+                              const splitHere = splitMarkerByX.get(point.t);
                               return (
                                 <div className="bg-dark-800 px-4 py-3 rounded-lg border border-neon-blue shadow-xl">
                                   <div className="text-white font-bold text-lg mb-1">
@@ -328,6 +380,11 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                                   <div className="text-gray-400 text-sm">
                                     {point.formattedTime}
                                   </div>
+                                  {splitHere && (
+                                    <div className="text-logo-cyan text-sm mt-1">
+                                      {splitHere.detail}
+                                    </div>
+                                  )}
                                 </div>
                               );
                             }
@@ -343,6 +400,18 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                           isAnimationActive={true}
                           animationDuration={1000}
                         />
+                        {splitMarkers.map((marker) => (
+                          <ReferenceLine
+                            key={`${marker.x}-${marker.label}`}
+                            x={marker.x}
+                            stroke="#00edfc"
+                            strokeWidth={2}
+                            label={{
+                              position: 'insideTop',
+                              content: <SplitMarkerChip marker={marker} />,
+                            }}
+                          />
+                        ))}
                       </AreaChart>
                     </ResponsiveContainer>
                   )}

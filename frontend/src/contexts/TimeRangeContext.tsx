@@ -106,6 +106,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
           ...prev[symbol],
           [timeRange]: {
             candles: prev[symbol]?.[timeRange]?.candles || [],
+            splitsApplied: prev[symbol]?.[timeRange]?.splitsApplied ?? [],
             loading: true,
             error: null,
             lastUpdated: Date.now(),
@@ -121,6 +122,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
           ...prev[symbol],
           [timeRange]: {
             candles: data.candles,
+            splitsApplied: data.splitsApplied ?? [],
             loading: false,
             error: null,
             lastUpdated: Date.now(),
@@ -135,6 +137,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
           ...prev[symbol],
           [timeRange]: {
             candles: prev[symbol]?.[timeRange]?.candles || [],
+            splitsApplied: prev[symbol]?.[timeRange]?.splitsApplied ?? [],
             loading: false,
             error: errorMessage,
             lastUpdated: Date.now(),

@@ -16,7 +16,7 @@ export interface UsageStats {
   rateLimitedCount: number;
 }
 
-class RateLimiter {
+export class RateLimiter {
   private config: RateLimitConfig;
   private stats: UsageStats;
   private windowMs: number = 60000; // 1 minute window

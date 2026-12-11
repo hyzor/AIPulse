@@ -1,10 +1,11 @@
-import { TRACKED_STOCKS } from '../constants';
+import { TRACKED_STOCKS } from '@aipulse/shared';
+import { isMarketOpen, getMarketStatus } from '@aipulse/shared';
+
 import { cacheService } from './cacheService';
 import { databaseService } from './databaseService';
 import { finnhubRateLimiter, profileRateLimiter } from './rateLimiter';
 import { redisService } from './redisService';
 import { logger } from '../utils/logger';
-import { isMarketOpen, getMarketStatus } from '../utils/marketHours';
 
 import type { UsageStats } from './rateLimiter';
 import type { StockQuote, FinnhubQuote, FinnhubProfile, EarningsEvent, FinnhubEarningsCalendar } from '../types';

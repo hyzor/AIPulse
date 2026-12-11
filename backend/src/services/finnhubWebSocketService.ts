@@ -10,13 +10,13 @@
  * Toggle: USE_FINNHUB_WS=true (default off)
  * One connection per API key; free tier supports up to 50 symbols.
  */
+import { TRACKED_STOCKS } from '@aipulse/shared';
+import { isMarketOpen } from '@aipulse/shared';
 import WebSocket from 'ws';
 
-import { TRACKED_STOCKS } from '../constants';
 import { candleBufferService } from './candleBufferService';
 import { finnhubService } from './finnhubService';
 import { logger } from '../utils/logger';
-import { isMarketOpen } from '../utils/marketHours';
 
 import type { FinnhubTrade, FinnhubTradeMessage } from '../types';
 

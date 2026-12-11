@@ -1,6 +1,6 @@
+import { TRACKED_STOCKS, STOCK_DISPLAY_NAMES, isTrackedStock } from '@aipulse/shared';
 import { describe, it, expect } from 'vitest';
 
-import { TRACKED_STOCKS, STOCK_DISPLAY_NAMES, isTrackedStock } from './constants';
 
 describe('TRACKED_STOCKS', () => {
   it('tracks exactly the 15 AI/tech stocks', () => {

@@ -1,3 +1,4 @@
+import { MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE, MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE, getTimestampForET } from '@aipulse/shared';
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 
 import { checkMarketOpen } from '../utils/format';
@@ -10,58 +11,6 @@ interface MarketStatusContextType {
 }
 
 const MarketStatusContext = createContext<MarketStatusContextType | undefined>(undefined);
-
-const MARKET_OPEN_HOUR = 9;
-const MARKET_OPEN_MINUTE = 30;
-const MARKET_CLOSE_HOUR = 16;
-const MARKET_CLOSE_MINUTE = 0;
-
-/**
- * Convert a target ET date/time to a UTC timestamp.
- * Tries both EDT (UTC-4) and EST (UTC-5) offsets and verifies with Intl.DateTimeFormat.
- */
-function getTimestampForET(year: number, month: number, day: number, hour: number, minute: number): number {
-  const dateStr = `${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}T${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}:00`;
-
-  for (const offset of [-4, -5]) {
-    const offsetStr = offset < 0
-      ? `-${String(Math.abs(offset)).padStart(2, '0')}:00`
-      : `+${String(offset).padStart(2, '0')}:00`;
-    const candidate = new Date(`${dateStr}${offsetStr}`);
-
-    if (Number.isNaN(candidate.getTime())) { continue; }
-
-    const timeFormatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York',
-      hour: 'numeric',
-      minute: 'numeric',
-      hour12: false,
-    });
-    const timeParts = timeFormatter.formatToParts(candidate);
-    const etHour = parseInt(timeParts.find((p) => p.type === 'hour')?.value || '0', 10);
-    const etMinute = parseInt(timeParts.find((p) => p.type === 'minute')?.value || '0', 10);
-
-    if (etHour === hour && etMinute === minute) {
-      const dayFormatter = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'America/New_York',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      });
-      const dayParts = dayFormatter.formatToParts(candidate);
-      const etYear = parseInt(dayParts.find((p) => p.type === 'year')?.value || '0', 10);
-      const etMonth = parseInt(dayParts.find((p) => p.type === 'month')?.value || '0', 10);
-      const etDay = parseInt(dayParts.find((p) => p.type === 'day')?.value || '0', 10);
-
-      if (etYear === year && etMonth === month && etDay === day) {
-        return candidate.getTime();
-      }
-    }
-  }
-
-  // Fallback to EDT assumption
-  return new Date(`${dateStr}-04:00`).getTime();
-}
 
 /**
  * Calculate the exact timestamp (ms since epoch) of the next market open or close transition.
@@ -147,7 +96,7 @@ function getNextTransitionTimestamp(): number | null {
     targetMinute = MARKET_OPEN_MINUTE;
   }
 
-  return getTimestampForET(targetYear, targetMonth, targetDay, targetHour, targetMinute);
+  return getTimestampForET(targetYear, targetMonth, targetDay, targetHour, targetMinute).getTime();
 }
 
 export function MarketStatusProvider({ children }: { children: ReactNode }) {

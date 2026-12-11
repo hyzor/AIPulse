@@ -1,68 +1,40 @@
-export interface StockQuote {
-  symbol: string;
-  currentPrice: number;
-  change: number;
-  changePercent: number;
-  highPrice: number;
-  lowPrice: number;
-  openPrice: number;
-  previousClose: number;
-  volume: number;
-  timestamp: number;
-  isCached?: boolean; // True if data came from cache due to rate limiting
-  isMarketClosed?: boolean; // True if market is closed and we're serving last known data
-}
+/**
+ * Frontend types.
+ *
+ * Types shared with the backend (wire shapes) live in @aipulse/shared and
+ * are re-exported here so existing `from '../types'` imports keep working.
+ * Only frontend-only types and stock metadata are defined in this file.
+ */
 
-export interface StockProfile {
-  symbol: string;
-  name: string;
-  industry: string;
-  sector: string;
-  marketCap: number;
-  website: string;
-  logo: string;
-}
+import type {
+  ApiResponse,
+  CandleData,
+  CollectionGap,
+  EarningsEvent,
+  GapDetectionResult,
+  GapSummary,
+  HistoryResponse,
+  NextTradingDayInfo,
+  RateLimitStatus,
+  StockProfile,
+  StockQuote,
+  WebSocketMessage,
+} from '@aipulse/shared';
 
-export interface ApiResponse<T> {
-  success: boolean;
-  data: T;
-  timestamp: number;
-  count?: number;
-  error?: string;
-  message?: string;
-}
-
-export interface WebSocketMessage {
-  type: 'quote' | 'error' | 'connected' | 'historicalUpdate';
-  data?: StockQuote;
-  symbol?: string;
-  error?: string;
-  message?: string;
-  trackedStocks?: string[];
-  timestamp?: number;
-}
-
-export const TRACKED_STOCKS = [
-  'NVDA', 'AMD', 'AVGO', 'TSM', 'ASML', 'ARM', 'MU', 'SNDK',
-  'MSFT', 'GOOGL', 'META', 'AMZN', 'AAPL', 'ORCL', 'TSLA',
-] as const;
-
-export const STOCK_DISPLAY_NAMES: Record<string, string> = {
-  NVDA: 'NVIDIA',
-  AMD: 'AMD',
-  AVGO: 'Broadcom',
-  TSM: 'TSMC',
-  ASML: 'ASML',
-  ARM: 'ARM Holdings',
-  MU: 'Micron',
-  SNDK: 'SanDisk',
-  MSFT: 'Microsoft',
-  GOOGL: 'Alphabet',
-  META: 'Meta',
-  AMZN: 'Amazon',
-  AAPL: 'Apple',
-  ORCL: 'Oracle',
-  TSLA: 'Tesla',
+export { TRACKED_STOCKS, STOCK_DISPLAY_NAMES } from '@aipulse/shared';
+export type {
+  ApiResponse,
+  CandleData,
+  CollectionGap,
+  EarningsEvent,
+  GapDetectionResult,
+  GapSummary,
+  HistoryResponse,
+  NextTradingDayInfo,
+  RateLimitStatus,
+  StockProfile,
+  StockQuote,
+  WebSocketMessage,
 };
 
 export const STOCK_CATEGORIES: Record<string, string[]> = {
@@ -119,30 +91,6 @@ export const STOCK_COUNTRIES: Record<string, {
   TSLA: { country: 'United States', flag: '🇺🇸', origin: 'Austin, TX', countryCode: 'us' },
 };
 
-export interface RateLimitStatus {
-  callsInCurrentWindow: number;
-  windowStart: number;
-  totalCalls: number;
-  rateLimitedCount: number;
-  percentUsed: number;
-  callsRemaining: number;
-  maxPerMinute: number;
-  tier: string;
-}
-
-/**
- * Information about the next trading day (market holiday countdown)
- */
-export interface NextTradingDayInfo {
-  date: string; // YYYY-MM-DD format in ET
-  dayOfWeek: string; // e.g., "Monday", "Tuesday"
-  daysUntil: number; // Number of days until next trading day (0 = today, 1 = tomorrow, etc.)
-  isToday: boolean;
-  marketOpenTime: string; // e.g., "09:30 ET"
-  reason?: 'weekend' | 'holiday' | 'closed' | null; // Why market is currently closed
-  holidayName?: string; // Name of the holiday if applicable
-}
-
 /**
  * Today's market status (fetched from backend, no local holiday data)
  */
@@ -150,27 +98,6 @@ export interface TodayStatus {
   isHoliday: boolean;
   holidayName: string | null;
   isTradingDay: boolean;
-}
-
-// Historical candle data (OHLCV)
-export interface CandleData {
-  t: number; // Unix timestamp in milliseconds
-  o: number; // Open price
-  h: number; // High price
-  l: number; // Low price
-  c: number; // Close price
-  v: number; // Volume
-}
-
-// API response for historical data
-export interface HistoryResponse {
-  symbol: string;
-  resolution: '1m' | '5m' | '10m' | '30m' | '1h' | '4h' | '1d';
-  from: string;
-  to: string;
-  candles: CandleData[];
-  cached: boolean;
-  partial: boolean;
 }
 
 // Time range options
@@ -190,44 +117,3 @@ export type HistoricalDataCache = {
     [_range in TimeRange]?: SymbolHistoryState;
   };
 };
-
-// Earnings calendar event
-export interface EarningsEvent {
-  symbol: string;
-  date: string; // YYYY-MM-DD
-  epsEstimate: number | null;
-  epsActual: number | null;
-  revenueEstimate: number | null;
-  revenueActual: number | null;
-  hour: 'bmo' | 'amc' | null;
-}
-
-// Collection gap detection
-export interface CollectionGap {
-  start: number; // Raw timestamp: last candle before gap
-  end: number; // Raw timestamp: first candle after gap
-  durationMinutes: number; // Raw duration (may span overnight/weekend)
-  tradingStart: number; // First market open within the gap period
-  tradingEnd: number; // Last market-related time within the gap (data point or market close)
-  tradingDurationMinutes: number; // Actual missing trading minutes
-}
-
-export interface GapDetectionResult {
-  symbol: string;
-  rangeFrom: number;
-  rangeTo: number;
-  totalExpectedMinutes: number;
-  actualDataPoints: number;
-  coveragePercent: number;
-  gaps: CollectionGap[];
-  hasSignificantGaps: boolean;
-}
-
-export interface GapSummary {
-  totalSymbols: number;
-  symbolsWithGaps: number;
-  totalGaps: number;
-  largestGapMinutes: number;
-  averageCoveragePercent: number;
-  worstSymbols: string[];
-}

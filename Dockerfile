@@ -13,6 +13,7 @@ WORKDIR /app
 COPY package*.json ./
 COPY backend/package*.json ./backend/
 COPY frontend/package*.json ./frontend/
+COPY packages/shared/package*.json ./packages/shared/
 
 # Install all dependencies using workspaces (single install for all)
 # npm ci is faster and ensures exact versions from package-lock.json
@@ -20,6 +21,8 @@ RUN npm ci
 
 # Copy frontend source code
 COPY frontend/src ./frontend/src
+# Shared package source is bundled into the frontend by Vite
+COPY packages/shared/src ./packages/shared/src
 COPY frontend/index.html ./frontend/
 COPY frontend/tsconfig*.json ./frontend/
 COPY frontend/vite.config.ts ./frontend/
@@ -40,6 +43,7 @@ RUN apk add --no-cache curl
 # Copy package files
 COPY package*.json ./
 COPY backend/package*.json ./backend/
+COPY packages/shared/package*.json ./packages/shared/
 
 # Install production dependencies (now includes tsx and typescript)
 RUN npm ci --omit=dev
@@ -47,6 +51,8 @@ RUN npm ci --omit=dev
 # Copy backend TypeScript source (tsx runs it directly, no build needed)
 COPY backend/src ./backend/src
 COPY backend/tsconfig.json ./backend/
+# Shared package source is imported by the backend at runtime (tsx)
+COPY packages/shared/src ./packages/shared/src
 
 # Copy built frontend static files
 COPY --from=builder /app/frontend/dist ./frontend/dist

@@ -1,5 +1,3 @@
-import { describe, it, expect } from 'vitest';
-
 import {
   getHolidayName,
   getMarketStatus,
@@ -10,7 +8,9 @@ import {
   isMarketOpen,
   isMarketOpeningSoon,
   isTradingDay,
-} from './marketHours';
+} from '@aipulse/shared';
+import { describe, it, expect } from 'vitest';
+
 
 // Anchors (all in ET unless noted):
 // - 2026-01-01 is a Thursday and a market holiday (New Year's Day)

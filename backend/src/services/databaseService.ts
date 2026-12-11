@@ -1,7 +1,7 @@
+import { isMarketOpen } from '@aipulse/shared';
 import { Pool } from 'pg';
 
 import { logger } from '../utils/logger';
-import { isMarketOpen } from '../utils/marketHours';
 
 export interface StockCandle {
   time: Date;

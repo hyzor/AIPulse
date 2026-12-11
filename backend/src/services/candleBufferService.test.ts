@@ -239,6 +239,22 @@ describe('CandleBufferService.updatePrice with cumulative volume (B3)', () => {
     }));
   });
 
+  it('ignores a zero cumulative sample instead of re-basing the baseline to zero', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    service.updatePrice('NVDA', 150, 1000000, base + 1000, 'api', 'cumulative');
+    // A missing/glitch `v` arrives as 0 (getQuote maps absent `v` to 0).
+    service.updatePrice('NVDA', 151, 0, base + 20000, 'api', 'cumulative');
+    service.updatePrice('NVDA', 152, 1001200, base + 40000, 'api', 'cumulative');
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({
+      // Still just the true increase — not 1,001,200 (whole day re-added).
+      volume: 1200,
+    }));
+  });
+
   it('does not double-count WebSocket trades when a REST sample follows them', async () => {
     const service = new CandleBufferService();
     const base = new Date('2026-01-05T15:00:00Z').getTime();

@@ -145,6 +145,13 @@ export class CandleBufferService {
   private toIncrementalVolume(symbol: string, volume: number, volumeKind: CandleVolumeKind): number {
     if (volumeKind === 'cumulative') {
       const previous = this.lastCumulativeVolume.get(symbol);
+      // A 0 once a real baseline exists can only be a missing/glitch `v`
+      // (getQuote maps an absent `v` to 0) — a cumulative daily total never
+      // returns to 0 intraday. Keep the baseline instead of re-basing to 0,
+      // which would make the next real sample add the whole day's volume.
+      if (volume === 0 && previous !== undefined && previous > 0) {
+        return 0;
+      }
       this.lastCumulativeVolume.set(symbol, volume);
       // No previous sample: this snapshot only establishes the baseline.
       // A decrease re-bases without contributing (see updatePrice).

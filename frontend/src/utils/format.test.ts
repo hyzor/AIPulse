@@ -1,0 +1,210 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+import {
+  checkMarketOpen,
+  formatChange,
+  formatCurrency,
+  formatNumber,
+  formatRelativeTime,
+  formatTimestamp,
+  getChangeBgColor,
+  getChangeColor,
+  getChangeLabel,
+  getDayInTimezone,
+  getExchangeForSymbol,
+  getFreshnessColor,
+  getLastTradingDay,
+  isAfterMarketClose,
+  isBeforeMarketOpen,
+  isFromLastTradingDay,
+  isSameTradingDay,
+  isWeekend,
+} from './format';
+
+// The formatting helpers use the runner's local timezone in places
+// (toLocaleTimeString, local-day comparisons), so pin it for determinism.
+// It only needs to be set before any test formats a date.
+beforeEach(() => {
+  vi.stubEnv('TZ', 'UTC');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+// The holiday lookup would otherwise fetch from the backend on import;
+// the tests below assume a non-holiday.
+vi.mock('./marketHolidayCache', () => ({
+  isMarketHoliday: () => false,
+}));
+
+// Monday 2026-01-05, 10:00 ET == 15:00 UTC; Saturday is 2026-01-03.
+const MONDAY_10AM_ET = new Date('2026-01-05T15:00:00Z');
+const MONDAY_9AM_ET = new Date('2026-01-05T14:00:00Z');
+const MONDAY_4PM_ET = new Date('2026-01-05T21:00:00Z');
+const SATURDAY_NOON_ET = new Date('2026-01-03T17:00:00Z');
+
+describe('formatCurrency', () => {
+  it('formats USD with two decimals', () => {
+    expect(formatCurrency(1234.5)).toBe('$1,234.50');
+    expect(formatCurrency(0)).toBe('$0.00');
+    expect(formatCurrency(150.25)).toBe('$150.25');
+  });
+
+  it('keeps the minus sign for negative values', () => {
+    expect(formatCurrency(-99.9)).toBe('-$99.90');
+  });
+});
+
+describe('formatNumber', () => {
+  it('adds K/M/B/T suffixes at the right thresholds', () => {
+    expect(formatNumber(0)).toBe('0.00');
+    expect(formatNumber(999)).toBe('999.00');
+    expect(formatNumber(1000)).toBe('1.00K');
+    expect(formatNumber(1500)).toBe('1.50K');
+    expect(formatNumber(2.5e6)).toBe('2.50M');
+    expect(formatNumber(3e9)).toBe('3.00B');
+    expect(formatNumber(4e12)).toBe('4.00T');
+  });
+});
+
+describe('formatChange / change colors', () => {
+  it('signs the percentage', () => {
+    expect(formatChange(2.5)).toBe('+2.50%');
+    expect(formatChange(-1.25)).toBe('-1.25%');
+    expect(formatChange(0)).toBe('+0.00%');
+  });
+
+  it('is green for zero or positive, red for negative', () => {
+    expect(getChangeColor(1)).toBe('text-neon-green');
+    expect(getChangeColor(0)).toBe('text-neon-green');
+    expect(getChangeColor(-1)).toBe('text-neon-red');
+    expect(getChangeBgColor(1)).toBe('bg-neon-green/10');
+    expect(getChangeBgColor(-1)).toBe('bg-neon-red/10');
+  });
+});
+
+describe('formatTimestamp', () => {
+  it('formats a seconds timestamp as HH:MM:SS', () => {
+    expect(formatTimestamp(0)).toBe('00:00:00');
+    expect(formatTimestamp(3600)).toBe('01:00:00');
+    expect(formatTimestamp(45296)).toBe('12:34:56');
+  });
+});
+
+describe('formatRelativeTime / getFreshnessColor', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(MONDAY_10AM_ET);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('describes recent timestamps relatively', () => {
+    const now = MONDAY_10AM_ET.getTime();
+    expect(formatRelativeTime(now - 5 * 1000)).toBe('just now');
+    expect(formatRelativeTime(now - 30 * 1000)).toBe('30s ago');
+    expect(formatRelativeTime(now - 2 * 60 * 1000)).toBe('2m ago');
+    expect(formatRelativeTime(now - 3 * 60 * 60 * 1000)).toBe('3h ago');
+    expect(formatRelativeTime(now - 26 * 60 * 60 * 1000)).toBe('yesterday');
+    expect(formatRelativeTime(now - 3 * 24 * 60 * 60 * 1000)).toBe('3d ago');
+  });
+
+  it('grades freshness from green to orange', () => {
+    const now = MONDAY_10AM_ET.getTime();
+    expect(getFreshnessColor(now - 30 * 1000)).toBe('text-neon-green');
+    expect(getFreshnessColor(now - 3 * 60 * 1000)).toBe('text-green-400');
+    expect(getFreshnessColor(now - 10 * 60 * 1000)).toBe('text-yellow-400');
+    expect(getFreshnessColor(now - 20 * 60 * 1000)).toBe('text-orange-400');
+  });
+});
+
+describe('getExchangeForSymbol', () => {
+  it('maps NYSE symbols and defaults the rest to NASDAQ', () => {
+    expect(getExchangeForSymbol('TSM')).toBe('NYSE');
+    expect(getExchangeForSymbol('TSLA')).toBe('NYSE');
+    expect(getExchangeForSymbol('PLTR')).toBe('NYSE');
+    expect(getExchangeForSymbol('NVDA')).toBe('NASDAQ');
+    expect(getExchangeForSymbol('AAPL')).toBe('NASDAQ');
+  });
+});
+
+describe('market-hours helpers', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(MONDAY_10AM_ET);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('checkMarketOpen follows 9:30 AM - 4:00 PM ET on weekdays', () => {
+    expect(checkMarketOpen('NASDAQ', MONDAY_10AM_ET)).toBe(true);
+    expect(checkMarketOpen('NASDAQ', MONDAY_9AM_ET)).toBe(false);
+    expect(checkMarketOpen('NASDAQ', MONDAY_4PM_ET)).toBe(false);
+    expect(checkMarketOpen('NASDAQ', SATURDAY_NOON_ET)).toBe(false);
+    expect(checkMarketOpen('UNKNOWN', MONDAY_10AM_ET)).toBe(false);
+  });
+
+  it('isBeforeMarketOpen / isAfterMarketClose split the trading day', () => {
+    expect(isBeforeMarketOpen('NASDAQ', MONDAY_9AM_ET)).toBe(true);
+    expect(isBeforeMarketOpen('NASDAQ', MONDAY_10AM_ET)).toBe(false);
+    expect(isBeforeMarketOpen('NASDAQ', SATURDAY_NOON_ET)).toBe(false);
+    expect(isAfterMarketClose('NASDAQ', new Date('2026-01-05T21:30:00Z'))).toBe(true);
+    expect(isAfterMarketClose('NASDAQ', MONDAY_10AM_ET)).toBe(false);
+    expect(isAfterMarketClose('UNKNOWN', MONDAY_10AM_ET)).toBe(false);
+  });
+
+  it('isWeekend follows the exchange timezone', () => {
+    vi.setSystemTime(SATURDAY_NOON_ET);
+    expect(isWeekend()).toBe(true);
+    vi.setSystemTime(MONDAY_10AM_ET);
+    expect(isWeekend()).toBe(false);
+  });
+
+  it('isSameTradingDay compares days in the exchange timezone', () => {
+    const sameDaySeconds = Date.parse('2026-01-05T14:00:00Z') / 1000;
+    const sameDayMs = Date.parse('2026-01-05T14:00:00Z');
+    const previousDay = Date.parse('2026-01-04T14:00:00Z') / 1000;
+    expect(isSameTradingDay('NASDAQ', sameDaySeconds)).toBe(true);
+    expect(isSameTradingDay('NASDAQ', sameDayMs)).toBe(true);
+    expect(isSameTradingDay('NASDAQ', previousDay)).toBe(false);
+  });
+
+  it('getChangeLabel labels quotes from the user perspective', () => {
+    const nowSeconds = MONDAY_10AM_ET.getTime() / 1000;
+    expect(getChangeLabel('NVDA', nowSeconds)).toBe('today');
+
+    const yesterdaySeconds = Date.parse('2026-01-04T15:00:00Z') / 1000;
+    expect(getChangeLabel('NVDA', yesterdaySeconds)).toBe('yesterday');
+
+    const fridaySeconds = Date.parse('2026-01-02T15:00:00Z') / 1000;
+    expect(getChangeLabel('NVDA', fridaySeconds)).toBe('Fri');
+
+    const olderSeconds = Date.parse('2025-12-20T15:00:00Z') / 1000;
+    expect(getChangeLabel('NVDA', olderSeconds)).toBe('Dec 20');
+  });
+
+  it('getLastTradingDay steps back over the weekend', () => {
+    expect(getLastTradingDay()).toBe('2026-01-05');
+    vi.setSystemTime(SATURDAY_NOON_ET);
+    expect(getLastTradingDay()).toBe('2026-01-02');
+    vi.setSystemTime(new Date('2026-01-04T12:00:00Z'));
+    expect(getLastTradingDay()).toBe('2026-01-02');
+  });
+
+  it('isFromLastTradingDay matches quotes from that day', () => {
+    vi.setSystemTime(SATURDAY_NOON_ET);
+    expect(isFromLastTradingDay(Date.parse('2026-01-02T15:00:00Z'))).toBe(true);
+    expect(isFromLastTradingDay(Date.parse('2026-01-03T15:00:00Z'))).toBe(false);
+  });
+
+  it('getDayInTimezone returns midnight of the date in that timezone', () => {
+    // 03:00 UTC on Jan 5 is 22:00 EST on Jan 4.
+    const day = getDayInTimezone(new Date('2026-01-05T03:00:00Z'), 'America/New_York');
+    expect(day.toISOString()).toBe('2026-01-04T00:00:00.000Z');
+  });
+});

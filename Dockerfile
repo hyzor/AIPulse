@@ -1,6 +1,11 @@
 # Build stage - builds frontend only (backend uses tsx)
 # Using Node 26 (see .nvmrc for version specification)
-FROM node:26-alpine AS builder
+# NOTE: slim (glibc), not alpine — Vite 8/Rolldown and Tailwind 4/Oxide ship
+# native bindings; lockfiles generated on glibc hosts contain only the glibc
+# variants (npm optional-deps bug), so an Alpine builder fails with
+# "Cannot find native binding ... @rolldown/binding-linux-x64-musl".
+# The prod stage stays on Alpine: no native deps are needed at runtime.
+FROM node:26-slim AS builder
 
 WORKDIR /app
 

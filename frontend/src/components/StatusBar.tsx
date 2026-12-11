@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Tooltip } from './Tooltip';
 import { useMarketStatus } from '../contexts/MarketStatusContext';
 import { stockService } from '../services/stockService';
-
+import { logger } from '../utils/logger';
 
 import type { NextTradingDayInfo, RateLimitStatus } from '../types';
 
@@ -226,7 +226,7 @@ export function StatusBar({ isConnected, apiConfigured, error, rateLimit }: Stat
         setNextTradingDay(data);
       } catch (err) {
         // Silently fail - this is non-critical info
-        console.log('Failed to fetch next trading day:', err);
+        logger.info('Failed to fetch next trading day:', err);
       }
     };
 

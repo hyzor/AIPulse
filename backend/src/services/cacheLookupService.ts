@@ -1,6 +1,7 @@
 import { cacheService } from './cacheService';
 import { databaseService } from './databaseService';
 import { redisService } from './redisService';
+import { logger } from '../utils/logger';
 
 import type { StockQuote } from '../types';
 
@@ -46,7 +47,7 @@ export async function getCachedQuote(symbol: string): Promise<CachedQuoteResult 
       return { quote, source: 'l2' };
     }
   } catch (error) {
-    console.error(`[CacheLookup] Redis error for ${symbol}:`, error);
+    logger.error(`[CacheLookup] Redis error for ${symbol}:`, error);
     // Continue to L3
   }
 
@@ -70,7 +71,7 @@ export async function getCachedQuote(symbol: string): Promise<CachedQuoteResult 
       return { quote, source: 'l3' };
     }
   } catch (error) {
-    console.error(`[CacheLookup] Database error for ${symbol}:`, error);
+    logger.error(`[CacheLookup] Database error for ${symbol}:`, error);
     // Continue - no data available
   }
 

@@ -1,3 +1,5 @@
+import { logger } from '../utils/logger';
+
 import type { NextFunction, Request, Response } from 'express';
 
 /**
@@ -10,7 +12,7 @@ import type { NextFunction, Request, Response } from 'express';
  * ({ success: false, error, message }) and logs the error server-side.
  */
 export function errorHandler(err: unknown, _req: Request, res: Response, next: NextFunction): void {
-  console.error('[Error] Unhandled error:', err);
+  logger.error('[Error] Unhandled error:', err);
 
   if (res.headersSent) {
     next(err);

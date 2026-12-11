@@ -1,5 +1,7 @@
 import { createClient } from 'redis';
 
+import { logger } from '../utils/logger';
+
 import type { RedisClientType } from 'redis';
 
 export interface RedisCandle {
@@ -59,17 +61,17 @@ class RedisService {
       });
 
       this.client.on('error', (err) => {
-        console.error('[Redis] Client error:', err);
+        logger.error('[Redis] Client error:', err);
         this.isConnected = false;
       });
 
       this.client.on('connect', () => {
-        console.log('[Redis] Connected to Redis');
+        logger.info('[Redis] Connected to Redis');
         this.isConnected = true;
       });
 
       this.client.on('disconnect', () => {
-        console.log('[Redis] Disconnected from Redis');
+        logger.info('[Redis] Disconnected from Redis');
         this.isConnected = false;
       });
 
@@ -106,7 +108,7 @@ class RedisService {
         this.isConnected = false;
         throw error;
       }
-      console.error('[Redis] Connection failed:', error);
+      logger.error('[Redis] Connection failed:', error);
       this.isConnected = false;
       return false;
     }
@@ -116,7 +118,7 @@ class RedisService {
     if (this.client) {
       await this.client.quit();
       this.isConnected = false;
-      console.log('[Redis] Disconnected');
+      logger.info('[Redis] Disconnected');
     }
   }
 
@@ -435,7 +437,7 @@ class RedisService {
     try {
       await this.client.setEx(key, ttlSeconds, JSON.stringify(value));
     } catch (err) {
-      console.error(`[Redis] Failed to set ${key}:`, err);
+      logger.error(`[Redis] Failed to set ${key}:`, err);
     }
   }
 

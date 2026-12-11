@@ -3,6 +3,7 @@
  * Free tier: 60 calls per minute
  * Tracks usage and enforces limits to prevent hitting quota
  */
+import { logger } from '../utils/logger';
 
 interface RateLimitConfig {
   maxCallsPerMinute: number;
@@ -91,7 +92,7 @@ export class RateLimiter {
   async throttle(): Promise<void> {
     const delay = this.getRecommendedDelayMs();
     if (delay > 0) {
-      console.log(`[RateLimiter] Throttling for ${delay}ms to respect rate limit`);
+      logger.info(`[RateLimiter] Throttling for ${delay}ms to respect rate limit`);
       await this.sleep(delay);
       this.resetWindowIfNeeded();
     }
@@ -102,7 +103,7 @@ export class RateLimiter {
     if (now - this.stats.windowStart >= this.windowMs) {
       // Log window stats before reset
       if (this.stats.callsInCurrentWindow > 0) {
-        console.log(`[RateLimiter] Window reset. Used ${this.stats.callsInCurrentWindow}/${this.config.maxCallsPerMinute} calls`);
+        logger.info(`[RateLimiter] Window reset. Used ${this.stats.callsInCurrentWindow}/${this.config.maxCallsPerMinute} calls`);
       }
 
       this.stats.callsInCurrentWindow = 0;
@@ -140,7 +141,7 @@ const warningThreshold = parseInt(
   10,
 );
 
-console.log(`[RateLimiter] Configured: ${maxCalls} calls/min (warning at ${warningThreshold})`);
+logger.info(`[RateLimiter] Configured: ${maxCalls} calls/min (warning at ${warningThreshold})`);
 
 export const finnhubRateLimiter = new RateLimiter({
   maxCallsPerMinute: maxCalls,

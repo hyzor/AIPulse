@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef } f
 import { stockService } from '../services/stockService';
 import { TRACKED_STOCKS } from '../types';
 import { useMarketStatus } from './MarketStatusContext';
+import { logger } from '../utils/logger';
 
 import type { TimeRange, HistoricalDataCache, SymbolHistoryState } from '../types';
 import type { ReactNode } from 'react';
@@ -80,7 +81,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
         }));
       }
     } catch (err) {
-      console.error('[TimeRange] Failed to fetch data stats:', err);
+      logger.error('[TimeRange] Failed to fetch data stats:', err);
     }
   }, []);
 
@@ -165,14 +166,14 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
 
       if (isMarketOpen) {
         // Market open: refresh every 60s to match background collector
-        console.log('[TimeRange] Market open - refreshing every 60s');
+        logger.info('[TimeRange] Market open - refreshing every 60s');
         interval = setInterval(() => {
           fetchAllHistory(symbols);
         }, 60000);
       } else {
         // Market closed: refresh every 5 minutes (for stale data detection)
         // Continuous aggregates update hourly, so this catches new data
-        console.log('[TimeRange] Market closed - refreshing every 5min');
+        logger.info('[TimeRange] Market closed - refreshing every 5min');
         interval = setInterval(() => {
           fetchAllHistory(symbols);
         }, 5 * 60 * 1000);
@@ -199,7 +200,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
           });
 
           if (hasStaleData) {
-            console.log('[TimeRange] Window visible with stale data, refreshing...');
+            logger.info('[TimeRange] Window visible with stale data, refreshing...');
             fetchAllHistory(symbols);
           }
         }
@@ -235,7 +236,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
 
     // Refresh all updated symbols
     if (symbolsToUpdate.length > 0) {
-      console.log(`[TimeRange] Refreshing ${symbolsToUpdate.length} updated symbols: ${symbolsToUpdate.join(', ')}`);
+      logger.info(`[TimeRange] Refreshing ${symbolsToUpdate.length} updated symbols: ${symbolsToUpdate.join(', ')}`);
       symbolsToUpdate.forEach((symbol) => { fetchHistory(symbol); });
     }
   }, [historicalUpdates, timeRange, fetchHistory]);

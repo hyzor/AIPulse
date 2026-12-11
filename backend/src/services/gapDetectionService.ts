@@ -1,6 +1,7 @@
 import { TRACKED_STOCKS } from '../constants';
 import { databaseService } from './databaseService';
 import { redisService } from './redisService';
+import { logger } from '../utils/logger';
 import { isTradingDay, getTradingDayBounds } from '../utils/marketHours';
 
 import type { CollectionGap, GapDetectionResult, GapSummary } from '../types';
@@ -125,7 +126,7 @@ async function detectGapsForSymbol(
     try {
       redisCandles = await redisService.getCandles(symbol, from.getTime(), to.getTime());
     } catch (err) {
-      console.log(`[GapDetection] Redis fetch failed for ${symbol}:`, err);
+      logger.info(`[GapDetection] Redis fetch failed for ${symbol}:`, err);
     }
   }
 
@@ -253,7 +254,7 @@ class GapDetectionService {
         const result = await this.detectGaps(symbol, range, maxGapMinutes);
         results.push(result);
       } catch (error) {
-        console.error(`[GapDetection] Failed for ${symbol}:`, error);
+        logger.error(`[GapDetection] Failed for ${symbol}:`, error);
         // Push a fallback result so the caller knows we tried
         results.push({
           symbol,

@@ -15,6 +15,7 @@ import WebSocket from 'ws';
 import { TRACKED_STOCKS } from '../constants';
 import { candleBufferService } from './candleBufferService';
 import { finnhubService } from './finnhubService';
+import { logger } from '../utils/logger';
 import { isMarketOpen } from '../utils/marketHours';
 
 import type { FinnhubTrade, FinnhubTradeMessage } from '../types';
@@ -73,7 +74,7 @@ class FinnhubWebSocketService {
     this.reconnectMaxDelayMs = parseInt(process.env.WS_RECONNECT_MAX_DELAY_MS || String(DEFAULT_RECONNECT_MAX_DELAY_MS), 10);
     this.resubscribeIntervalMs = parseInt(process.env.WS_RESUBSCRIBE_INTERVAL_MS || String(DEFAULT_RESUBSCRIBE_INTERVAL_MS), 10);
 
-    console.log(`[FinnhubWS] ${this.enabled ? 'Enabled' : 'Disabled'} (USE_FINNHUB_WS=${this.enabled})`);
+    logger.info(`[FinnhubWS] ${this.enabled ? 'Enabled' : 'Disabled'} (USE_FINNHUB_WS=${this.enabled})`);
   }
 
   isEnabled(): boolean {
@@ -128,14 +129,14 @@ class FinnhubWebSocketService {
         && this.lastMessageAt > 0
         && Date.now() - this.lastMessageAt > this.staleThresholdMs
       ) {
-        console.warn(`[FinnhubWS] No message for ${Math.round(this.staleThresholdMs / 1000)}s during market hours - forcing reconnect`);
+        logger.warn(`[FinnhubWS] No message for ${Math.round(this.staleThresholdMs / 1000)}s during market hours - forcing reconnect`);
         this.ws?.terminate();
       }
 
       const now = Date.now();
       if (this.connected && now - lastResubscribeAt >= this.resubscribeIntervalMs) {
         lastResubscribeAt = now;
-        console.log(`[FinnhubWS] Re-sending subscriptions for ${TRACKED_STOCKS.length} symbols (feed health)`);
+        logger.info(`[FinnhubWS] Re-sending subscriptions for ${TRACKED_STOCKS.length} symbols (feed health)`);
         for (const symbol of TRACKED_STOCKS) {
           this.ws?.send(JSON.stringify({ type: 'subscribe', symbol }));
         }
@@ -152,7 +153,7 @@ class FinnhubWebSocketService {
           if (lastBar < currentMinute && now - lastFallback >= FALLBACK_COOLDOWN_MS) {
             this.lastFallbackFetch.set(symbol, now);
             this.fetchFallbackQuote(symbol).catch((error) => {
-              console.warn(`[FinnhubWS] Fallback fetch failed for ${symbol}:`, error instanceof Error ? error.message : error);
+              logger.warn(`[FinnhubWS] Fallback fetch failed for ${symbol}:`, error instanceof Error ? error.message : error);
             });
           }
         }
@@ -167,9 +168,9 @@ class FinnhubWebSocketService {
         const missingSymbols = TRACKED_STOCKS.filter((s) => !this.sessionStats.has(s));
         if (missingSymbols.length > 0 && now - this.lastSeedRetryAt >= SEED_RETRY_COOLDOWN_MS) {
           this.lastSeedRetryAt = now;
-          console.warn(`[FinnhubWS] Re-seeding ${missingSymbols.length} symbols missing session stats: ${missingSymbols.join(', ')}`);
+          logger.warn(`[FinnhubWS] Re-seeding ${missingSymbols.length} symbols missing session stats: ${missingSymbols.join(', ')}`);
           this.reseedSessionStats(missingSymbols).catch((error) => {
-            console.error('[FinnhubWS] Re-seed of missing symbols failed:', error instanceof Error ? error.message : error);
+            logger.error('[FinnhubWS] Re-seed of missing symbols failed:', error instanceof Error ? error.message : error);
           });
         }
       }
@@ -180,9 +181,9 @@ class FinnhubWebSocketService {
       this.marketWasOpen = isMarketOpen();
 
       if (dayChanged || marketOpened) {
-        console.log(`[FinnhubWS] Re-seeding session stats (dayChanged=${dayChanged}, marketOpened=${marketOpened})`);
+        logger.info(`[FinnhubWS] Re-seeding session stats (dayChanged=${dayChanged}, marketOpened=${marketOpened})`);
         this.reseedSessionStats().catch((error) => {
-          console.error('[FinnhubWS] Re-seed failed:', error instanceof Error ? error.message : error);
+          logger.error('[FinnhubWS] Re-seed failed:', error instanceof Error ? error.message : error);
         });
       }
     }, this.watchdogIntervalMs);
@@ -201,7 +202,7 @@ class FinnhubWebSocketService {
     this.ws?.close();
     this.ws = null;
     this.connected = false;
-    console.log('[FinnhubWS] Stopped');
+    logger.info('[FinnhubWS] Stopped');
   }
 
   // ---------------------------------------------------------------------------
@@ -215,7 +216,7 @@ class FinnhubWebSocketService {
   // directly since nothing else is running yet.
   private async reseedSessionStats(symbols?: readonly string[]): Promise<void> {
     if (this.isSeeding) {
-      console.warn('[FinnhubWS] Seed already in progress - skipping re-seed');
+      logger.warn('[FinnhubWS] Seed already in progress - skipping re-seed');
       return;
     }
     this.isSeeding = true;
@@ -249,14 +250,14 @@ class FinnhubWebSocketService {
           seeded++;
         }
       } catch (error) {
-        console.warn(`[FinnhubWS] Seed failed for ${symbol}:`, error instanceof Error ? error.message : error);
+        logger.warn(`[FinnhubWS] Seed failed for ${symbol}:`, error instanceof Error ? error.message : error);
       }
 
       // Gentle pacing - stays well within the 60 calls/min budget
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
 
-    console.log(`[FinnhubWS] Seeded session stats for ${seeded}/${symbols.length} symbols`);
+    logger.info(`[FinnhubWS] Seeded session stats for ${seeded}/${symbols.length} symbols`);
   }
 
   // ---------------------------------------------------------------------------
@@ -270,18 +271,18 @@ class FinnhubWebSocketService {
 
     const apiKey = process.env.FINNHUB_API_KEY;
     if (!apiKey) {
-      console.error('[FinnhubWS] FINNHUB_API_KEY not configured - WebSocket feed disabled');
+      logger.error('[FinnhubWS] FINNHUB_API_KEY not configured - WebSocket feed disabled');
       return;
     }
 
-    console.log(`[FinnhubWS] Connecting to ${WS_URL}...`);
+    logger.info(`[FinnhubWS] Connecting to ${WS_URL}...`);
     const ws = new WebSocket(`${WS_URL}/?token=${apiKey}`);
 
     ws.on('open', () => {
       this.connected = true;
       this.reconnectAttempts = 0;
       this.lastMessageAt = Date.now();
-      console.log(`[FinnhubWS] Connected. Subscribing to ${TRACKED_STOCKS.length} symbols...`);
+      logger.info(`[FinnhubWS] Connected. Subscribing to ${TRACKED_STOCKS.length} symbols...`);
 
       for (const symbol of TRACKED_STOCKS) {
         ws.send(JSON.stringify({ type: 'subscribe', symbol }));
@@ -292,12 +293,12 @@ class FinnhubWebSocketService {
 
     ws.on('close', (code, reason) => {
       this.connected = false;
-      console.log(`[FinnhubWS] Connection closed (code=${code}${reason ? ` reason=${reason.toString()}` : ''})`);
+      logger.info(`[FinnhubWS] Connection closed (code=${code}${reason ? ` reason=${reason.toString()}` : ''})`);
       this.scheduleReconnect();
     });
 
     ws.on('error', (error) => {
-      console.error(`[FinnhubWS] Socket error: ${error.message}`);
+      logger.error(`[FinnhubWS] Socket error: ${error.message}`);
     });
 
     this.ws = ws;
@@ -310,7 +311,7 @@ class FinnhubWebSocketService {
 
     this.reconnectAttempts++;
     const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts - 1), this.reconnectMaxDelayMs);
-    console.log(`[FinnhubWS] Reconnecting in ${Math.round(delay / 1000)}s (attempt ${this.reconnectAttempts})`);
+    logger.info(`[FinnhubWS] Reconnecting in ${Math.round(delay / 1000)}s (attempt ${this.reconnectAttempts})`);
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -363,10 +364,10 @@ class FinnhubWebSocketService {
       'api',
       now,
     ).catch((error) => {
-      console.error(`[FinnhubWS] Fallback quote persist failed for ${symbol}:`, error);
+      logger.error(`[FinnhubWS] Fallback quote persist failed for ${symbol}:`, error);
     });
 
-    console.log(`[FinnhubWS] REST fallback sampled ${symbol} at ${quote.currentPrice} (WS quiet)`);
+    logger.info(`[FinnhubWS] REST fallback sampled ${symbol} at ${quote.currentPrice} (WS quiet)`);
   }
 
   private handleMessage(raw: string): void {
@@ -386,7 +387,7 @@ class FinnhubWebSocketService {
         }
       }
     } catch (error) {
-      console.warn('[FinnhubWS] Failed to parse message:', error instanceof Error ? error.message : error);
+      logger.warn('[FinnhubWS] Failed to parse message:', error instanceof Error ? error.message : error);
     }
   }
 
@@ -437,7 +438,7 @@ class FinnhubWebSocketService {
         'websocket',
         trade.t,
       ).catch((error) => {
-        console.error(`[FinnhubWS] Failed to persist quote for ${trade.s}:`, error);
+        logger.error(`[FinnhubWS] Failed to persist quote for ${trade.s}:`, error);
       });
     }
   }

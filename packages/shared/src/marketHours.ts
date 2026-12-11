@@ -41,7 +41,10 @@ export type { NextTradingDayInfo } from './types';
 // against the rules below.
 //
 // Holidays (NYSE; a fixed-date holiday that falls on a Saturday is observed
-// the previous Friday, one that falls on a Sunday the following Monday):
+// the previous Friday, one that falls on a Sunday the following Monday —
+// with one exception: a Saturday New Year's Day is NOT observed, because
+// the preceding Friday is 31 Dec, which ends the yearly accounting period
+// and stays a trading day; NYSE Rule 7.2):
 //   New Year's Day Jan 1; MLK Day 3rd Monday Jan; Presidents Day 3rd Monday
 //   Feb; Good Friday (Easter − 2 days); Memorial Day last Monday May;
 //   Juneteenth Jun 19; Independence Day Jul 4; Labor Day 1st Monday Sep;
@@ -142,7 +145,16 @@ function addObservedHoliday(day: CalendarDay, name: string, holidays: Map<string
 function buildMarketHolidays(startYear: number, endYear: number): Map<string, string> {
   const holidays = new Map<string, string>();
   for (let year = startYear; year <= endYear; year++) {
-    addObservedHoliday({ year, month: 1, day: 1 }, 'New Year\'s Day', holidays);
+    // New Year's Day is the one fixed-date holiday NOT observed on the
+    // preceding Friday when it falls on a Saturday: that Friday is 31 Dec,
+    // which ends the yearly accounting period, so NYSE Rule 7.2 keeps it a
+    // full trading day (e.g. Fri 31 Dec 2027 stays open; NYSE's 2026–2028
+    // calendar lists no New Year's holiday for 2028). A Sunday 1 Jan is
+    // still observed on the following Monday via addObservedHoliday.
+    const newYearsDay: CalendarDay = { year, month: 1, day: 1 };
+    if (dayOfWeekUTC(newYearsDay) !== 6) {
+      addObservedHoliday(newYearsDay, 'New Year\'s Day', holidays);
+    }
     holidays.set(calendarDayKey(nthWeekdayOfMonth(year, 1, 1, 3)), 'Martin Luther King Jr. Day');
     holidays.set(calendarDayKey(nthWeekdayOfMonth(year, 2, 1, 3)), 'Presidents\' Day');
     holidays.set(calendarDayKey(addDaysUTC(easterSunday(year), -2)), 'Good Friday');

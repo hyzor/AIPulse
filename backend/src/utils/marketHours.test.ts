@@ -356,11 +356,15 @@ describe('holiday generator reproduces the 2024–2027 table (B7)', () => {
     expect(at('2027-03-26')).toBe('Good Friday');
   });
 
-  it('observes New Year\'s Day 2028 on Fri 31 Dec 2027 (cross-year observance)', () => {
-    // 1 Jan 2028 is a Saturday, so NYSE observes it the previous Friday.
-    // The old table ended 24 Dec 2027, so this entry is new — and correct.
-    expect(getHolidayName(new Date(Date.UTC(2027, 11, 31, 15)))).toBe('New Year\'s Day (observed)');
+  it('does not observe New Year\'s Day 2028 on Fri 31 Dec 2027 (NYSE Rule 7.2)', () => {
+    // 1 Jan 2028 is a Saturday. NYSE Rule 7.2 withholds the Friday observance
+    // when that Friday ends a yearly accounting period — 31 Dec always
+    // does — so the holiday is not observed at all and Fri 31 Dec 2027 is a
+    // full trading day. (NYSE 2026–2028 calendar: "no New Year's Day holiday
+    // is observed" for 2028; same precedent in 2022.)
+    expect(getHolidayName(new Date(Date.UTC(2027, 11, 31, 15)))).toBeNull();
     expect(getHolidayName(new Date(Date.UTC(2028, 0, 1, 15)))).toBeNull();
+    expect(isTradingDay(new Date(Date.UTC(2027, 11, 31, 15)))).toBe(true);
   });
 });
 

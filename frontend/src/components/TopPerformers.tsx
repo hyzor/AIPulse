@@ -198,7 +198,7 @@ export function TopPerformers({ stocks, variant = 'default' }: TopPerformersProp
       className="flex items-center gap-3 py-2 px-3 rounded-lg bg-dark-700/50 hover:bg-dark-700 transition-colors"
     >
       {/* Rank */}
-      <div className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
+      <div className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
         rank === 1
           ? isGainer
             ? 'bg-neon-green/20 text-neon-green'
@@ -223,7 +223,7 @@ export function TopPerformers({ stocks, variant = 'default' }: TopPerformersProp
       </div>
 
       {/* Change */}
-      <div className="text-right flex-shrink-0">
+      <div className="text-right shrink-0">
         <div className={`text-sm font-bold ${isGainer ? 'text-neon-green' : 'text-neon-red'}`}>
           {formatPercent(performer.changePercent)}
         </div>

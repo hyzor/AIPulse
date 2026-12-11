@@ -80,7 +80,7 @@ export function EarningsBadge({ symbol, event }: EarningsBadgeProps) {
         position="top"
       >
         <span
-          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-help ${
+          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-bold border cursor-help ${
             eps.isBeat
               ? 'bg-neon-green/15 text-neon-green border-neon-green/30'
               : 'bg-neon-red/15 text-neon-red border-neon-red/30'
@@ -142,7 +142,7 @@ export function EarningsBadge({ symbol, event }: EarningsBadgeProps) {
       position="top"
     >
       <span
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-help ${badgeClass}`}
+        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-bold border cursor-help ${badgeClass}`}
       >
         <Calendar className="w-3 h-3" />
         {label}

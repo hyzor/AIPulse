@@ -1,10 +1,61 @@
 /* Font imports must be at the very top (before any other CSS rules) */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap')
+layer(base);
+@import url('https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap')
+layer(base);
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-dark-500: #3a3a4f;
+  --color-dark-600: #252535;
+  --color-dark-700: #1a1a25;
+  --color-dark-800: #12121a;
+  --color-dark-900: #0a0a0f;
+
+  --color-neon-blue: #00d4ff;
+  --color-neon-purple: #a855f7;
+  --color-neon-green: #00ff88;
+  --color-neon-red: #ff4757;
+
+  --font-mono: JetBrains Mono, Fira Code, monospace;
+
+  --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-glow: glow 2s ease-in-out infinite alternate;
+
+  @keyframes glow {
+    0% {
+      box-shadow:
+        0 0 5px #00d4ff,
+        0 0 10px #00d4ff;
+    }
+    100% {
+      box-shadow:
+        0 0 20px #00d4ff,
+        0 0 30px #00d4ff;
+    }
+  }
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
 
 /* Emoji font support for country flags - Windows compatible */
 /* Noto Color Emoji provides actual flag images on all platforms */

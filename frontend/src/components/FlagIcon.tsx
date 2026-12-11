@@ -14,7 +14,7 @@ export function FlagIcon({ countryCode, size = 'md', className = '', title }: Fl
       src={`https://flagcdn.com/w40/${countryCode.toLowerCase()}.png`}
       alt={title || countryCode.toUpperCase()}
       title={title}
-      className={`${widthClass} aspect-[3/2] object-cover rounded-sm inline-block ${className}`}
+      className={`${widthClass} aspect-3/2 object-cover rounded-xs inline-block ${className}`}
       loading="lazy"
       onError={(e) => {
         // Fallback: hide image and show text code instead

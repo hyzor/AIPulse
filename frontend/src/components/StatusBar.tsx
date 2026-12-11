@@ -354,7 +354,7 @@ export function StatusBar({ isConnected, apiConfigured, error, rateLimit }: Stat
         {/* Error Message */}
         {error && (
           <div className="mt-3 flex items-center gap-2 px-3 py-1.5 bg-neon-red/10 border border-neon-red/30 rounded-lg">
-            <AlertCircle className="w-4 h-4 text-neon-red flex-shrink-0" />
+            <AlertCircle className="w-4 h-4 text-neon-red shrink-0" />
             <p className="text-sm text-neon-red">{error}</p>
           </div>
         )}
@@ -362,7 +362,7 @@ export function StatusBar({ isConnected, apiConfigured, error, rateLimit }: Stat
         {/* Rate Limit Warning */}
         {rateLimit && rateLimit.percentUsed >= 80 && (
           <div className="mt-3 flex items-center gap-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
-            <AlertCircle className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+            <AlertCircle className="w-4 h-4 text-yellow-400 shrink-0" />
             <p className="text-sm text-yellow-400">
               {rateLimit.percentUsed >= 100
                 ? 'Rate limit reached - Using cached data'

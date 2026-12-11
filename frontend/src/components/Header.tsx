@@ -49,7 +49,7 @@ export function Header({ lastUpdate, onRefresh, isLoading }: HeaderProps) {
           <Tooltip content="AIPulse tracks 15 AI-related stocks in real-time from NYSE/NASDAQ. Data from Finnhub via WebSocket and REST API." position="bottom">
             <div className="flex items-center gap-3 cursor-help">
               <div className="relative">
-                <div className="w-10 h-10 bg-gradient-to-br from-neon-blue to-neon-purple rounded-lg flex items-center justify-center">
+                <div className="w-10 h-10 bg-linear-to-br from-neon-blue to-neon-purple rounded-lg flex items-center justify-center">
                   <Activity className="w-6 h-6 text-white" />
                 </div>
                 <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-neon-green rounded-full border-2 border-dark-800"></div>

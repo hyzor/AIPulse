@@ -1,4 +1,4 @@
-import { MARKET_CLOSE_DECIMAL, MARKET_OPEN_DECIMAL, formatDateInET, getDayOfWeekInET, getTimeInET } from '@aipulse/shared';
+import { MARKET_OPEN_DECIMAL, formatDateInET, getDayOfWeekInET, getMarketCloseTime, getTimeInET } from '@aipulse/shared';
 
 import { isMarketHoliday } from './marketHolidayCache';
 
@@ -104,13 +104,15 @@ export function getFreshnessColor(timestamp: number): string {
 }
 
 
-// Exchange market hours in Eastern Time (ET) - 9:30 AM to 4:00 PM
-// Open/close come from @aipulse/shared (the single source of truth for
-// market hours); both US exchanges share the same hours and timezone.
-// ET is UTC-5 (EST) or UTC-4 (EDT), but we check in ET timezone directly
-const EXCHANGE_HOURS: Record<string, { open: number; close: number; timezone: string }> = {
-  NASDAQ: { open: MARKET_OPEN_DECIMAL, close: MARKET_CLOSE_DECIMAL, timezone: 'America/New_York' }, // 9:30 AM - 4:00 PM ET
-  NYSE: { open: MARKET_OPEN_DECIMAL, close: MARKET_CLOSE_DECIMAL, timezone: 'America/New_York' }, // 9:30 AM - 4:00 PM ET
+// Exchange market hours in Eastern Time (ET) - 9:30 AM to the day's close
+// (4:00 PM ET, or 1:00 PM ET on early-close days — see getMarketCloseTime
+// in @aipulse/shared). The open comes from @aipulse/shared (the single
+// source of truth for market hours); both US exchanges share the same hours
+// and timezone. ET is UTC-5 (EST) or UTC-4 (EDT), but we check in ET
+// timezone directly
+const EXCHANGE_HOURS: Record<string, { open: number; timezone: string }> = {
+  NASDAQ: { open: MARKET_OPEN_DECIMAL, timezone: 'America/New_York' }, // 9:30 AM ET
+  NYSE: { open: MARKET_OPEN_DECIMAL, timezone: 'America/New_York' }, // 9:30 AM ET
 };
 
 /**
@@ -184,10 +186,12 @@ export function getExchangeForSymbol(symbol: string): string {
  * Uses the shared ET helpers to check market hours in local exchange time.
  *
  * Note the close boundary: the market is open on the half-open interval
- * [9:30, 16:00) ET — 4:00 PM ET is closed. This is the same convention as
- * the shared `isMarketOpen` (audit bug B6, unified); `isAfterMarketClose`
- * below agrees, treating 16:00 as after the close. Holiday status comes
- * from the backend via the holiday cache, not from the shared holiday table.
+ * [9:30, close) ET — the close is 4:00 PM ET, or 1:00 PM ET on an
+ * early-close day, so 1:00 PM ET is closed then. This is the same
+ * convention as the shared `isMarketOpen` (audit bugs B6/B7, unified);
+ * `isAfterMarketClose` below agrees, treating the day's close as after
+ * the close. Holiday status comes from the backend via the holiday cache,
+ * not from the shared holiday table.
  */
 export function checkMarketOpen(exchange: string, now: Date = new Date()): boolean {
   const hours = EXCHANGE_HOURS[exchange];
@@ -195,11 +199,12 @@ export function checkMarketOpen(exchange: string, now: Date = new Date()): boole
 
   const { timeDecimal } = getTimeInET(now);
   const dayOfWeek = getDayOfWeekInET(now);
+  const close = getMarketCloseTime(now);
 
   // Check if it's a weekday (Mon-Fri) and not a holiday, and within market hours
   const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
   const isHoliday = isMarketHoliday();
-  const isWithinHours = timeDecimal >= hours.open && timeDecimal < hours.close;
+  const isWithinHours = timeDecimal >= hours.open && timeDecimal < close.hour + close.minute / 60;
 
   return isWeekday && !isHoliday && isWithinHours;
 }
@@ -226,7 +231,7 @@ export function isSameTradingDay(_exchange: string, timestamp: number): boolean 
 
 /**
  * Check if current time is before market opens today (pre-market hours)
- * Used to distinguish between pre-market (before 9:30 AM ET) and post-market (after 4:00 PM ET)
+ * Used to distinguish between pre-market (before 9:30 AM ET) and post-market (after the day's close)
  *
  * @param exchange - The exchange symbol
  * @param now - Current date (defaults to now)
@@ -258,10 +263,12 @@ export function isAfterMarketClose(exchange: string, now: Date = new Date()): bo
 
   const { timeDecimal } = getTimeInET(now);
   const dayOfWeek = getDayOfWeekInET(now);
+  const close = getMarketCloseTime(now);
   const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
 
-  // After market close: at or after 4:00 PM ET on a weekday
-  return isWeekday && timeDecimal >= hours.close;
+  // After market close: at or after the day's close (4:00 PM ET, or
+  // 1:00 PM ET on an early-close day) on a weekday
+  return isWeekday && timeDecimal >= close.hour + close.minute / 60;
 }
 
 /**

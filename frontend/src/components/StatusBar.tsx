@@ -1,3 +1,4 @@
+import { getMarketCloseTime } from '@aipulse/shared';
 import { AlertCircle, CheckCircle2, Clock, Gauge, Wifi, WifiOff, Calendar } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -15,11 +16,10 @@ interface StatusBarProps {
   rateLimit?: RateLimitStatus | null;
 }
 
-// US Market hours: 9:30 - 16:00 ET (24-hour format)
+// US Market hours: 9:30 AM ET open; close is 4:00 PM ET, or 1:00 PM ET on
+// early-close days (see getMarketCloseTime in @aipulse/shared).
 const MARKET_OPEN_HOUR = 9;
 const MARKET_OPEN_MINUTE = 30;
-const MARKET_CLOSE_HOUR = 16;
-const MARKET_CLOSE_MINUTE = 0;
 
 // Helper to format time as HH:MM
 const formatTime = (h: number, m: number): string => `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
@@ -127,7 +127,9 @@ function getMarketStatus() {
 
   const timeDecimal = hour + minute / 60;
   const openDecimal = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60;
-  const closeDecimal = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60;
+  // The day's close: 4:00 PM ET, or 1:00 PM ET on an early-close day.
+  const close = getMarketCloseTime(now);
+  const closeDecimal = close.hour + close.minute / 60;
 
   const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
   const isWithinHours = timeDecimal >= openDecimal && timeDecimal < closeDecimal;
@@ -197,12 +199,12 @@ function getMarketStatus() {
 
   // Convert market hours to local timezone
   const localOpen = convertToLocalHour(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE);
-  const localClose = convertToLocalHour(MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE);
+  const localClose = convertToLocalHour(close.hour, close.minute);
 
   // Format: 9:30 - 16:00 ET (15:30 - 22:00 local)
-  const hours = `${formatTime(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE)} - ${formatTime(MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE)} ET (${formatTime(localOpen.hour, localOpen.minute)} - ${formatTime(localClose.hour, localClose.minute)} local)`;
+  const hours = `${formatTime(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE)} - ${formatTime(close.hour, close.minute)} ET (${formatTime(localOpen.hour, localOpen.minute)} - ${formatTime(localClose.hour, localClose.minute)} local)`;
 
-  return { isOpen, nextOpen, hours, localOpen, localClose };
+  return { isOpen, nextOpen, hours, localOpen, localClose, closeHour: close.hour, closeMinute: close.minute };
 }
 
 export function StatusBar({ isConnected, apiConfigured, error, rateLimit }: StatusBarProps) {
@@ -242,7 +244,7 @@ export function StatusBar({ isConnected, apiConfigured, error, rateLimit }: Stat
         {/* Main Status Row */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Market Status - Single row with full info */}
-          <Tooltip content={`NYSE/NASDAQ market hours: ${formatTime(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE)} - ${formatTime(MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE)} ET (${formatTime(marketStatus.localOpen.hour, marketStatus.localOpen.minute)} - ${formatTime(marketStatus.localClose.hour, marketStatus.localClose.minute)} local). Markets open Monday-Friday except holidays.`} position="bottom">
+          <Tooltip content={`NYSE/NASDAQ market hours: ${formatTime(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE)} - ${formatTime(marketStatus.closeHour, marketStatus.closeMinute)} ET (${formatTime(marketStatus.localOpen.hour, marketStatus.localOpen.minute)} - ${formatTime(marketStatus.localClose.hour, marketStatus.localClose.minute)} local). Markets open Monday-Friday except holidays.`} position="bottom">
             <div className="flex-1 flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-1.5 sm:py-2 bg-dark-800/50 border border-dark-600 rounded-lg min-w-0 cursor-help">
               <Clock className="w-4 h-4 text-gray-400 shrink-0" />
               <span className="text-sm text-gray-400 whitespace-nowrap hidden sm:inline">NYSE/NASDAQ</span>
@@ -250,7 +252,7 @@ export function StatusBar({ isConnected, apiConfigured, error, rateLimit }: Stat
 
               {/* Market hours - ET and local */}
               <span className="text-sm text-gray-500 whitespace-nowrap hidden sm:inline">
-                {formatTime(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE)}–{formatTime(MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE)} ET
+                {formatTime(MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE)}–{formatTime(marketStatus.closeHour, marketStatus.closeMinute)} ET
                 <span className="text-gray-500 hidden md:inline">
                   {' '}({formatTime(marketStatus.localOpen.hour, marketStatus.localOpen.minute)}–{formatTime(marketStatus.localClose.hour, marketStatus.localClose.minute)})
                 </span>

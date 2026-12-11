@@ -22,6 +22,7 @@ import { databaseService } from './services/databaseService';
 import { finnhubService } from './services/finnhubService';
 import { finnhubWebSocketService } from './services/finnhubWebSocketService';
 import { redisService } from './services/redisService';
+import { refreshAllStocks } from './services/refreshService';
 import { logger } from './utils/logger';
 import { broadcastToSubscribers, sendToClient } from './utils/wsBroadcast';
 
@@ -103,6 +104,7 @@ app.get('/api', (_req, res) => {
       cacheClear: 'POST /api/cache/clear',
       flushCache: 'POST /api/admin/flush-cache',
       refresh: 'POST /api/stocks/:symbol/refresh - Manual refresh for live data',
+      refreshAll: 'POST /api/stocks/refresh-all - Refresh all tracked stocks in one rate-limited sweep',
     },
     trackedStocks: TRACKED_STOCKS,
     timestamp: Date.now(),
@@ -189,6 +191,35 @@ app.post('/api/stocks/:symbol/refresh', async (req, res) => {
     return res.status(500).json({
       success: false,
       error: 'Failed to fetch live data',
+    });
+  }
+});
+
+// Refresh all tracked stocks in one rate-limited sweep (B10).
+// Replaces the 15 parallel per-symbol refreshes the frontend used to fire:
+// one request, cache-aware and batched server-side, so a click costs at most
+// the number of symbols with stale cache (0 when data is fresh) instead of
+// ~15 Finnhub tokens in a single burst.
+app.post('/api/stocks/refresh-all', async (_req, res) => {
+  logger.info('[API] Manual refresh-all requested');
+
+  try {
+    const result = await refreshAllStocks();
+
+    return res.json({
+      success: true,
+      data: result.results,
+      freshCount: result.freshCount,
+      cachedCount: result.cachedCount,
+      failedCount: result.failedCount,
+      rateLimit: finnhubService.getRateLimitStatus(),
+      timestamp: Date.now(),
+    });
+  } catch (error) {
+    logger.error('[API] Refresh-all failed:', error);
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to refresh stocks',
     });
   }
 });

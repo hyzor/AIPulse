@@ -36,6 +36,8 @@ export type {
   StockQuote,
   StockProfile,
   ApiResponse,
+  RefreshAllSymbolResult,
+  RefreshAllResult,
   WebSocketMessage,
   RateLimitStatus,
   NextTradingDayInfo,

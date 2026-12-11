@@ -41,6 +41,29 @@ export interface ApiResponse<T> {
   message?: string;
 }
 
+/**
+ * One symbol's outcome inside a POST /api/stocks/refresh-all response (B10).
+ * `cached` is true when the quote was served from cache without spending a
+ * Finnhub token; `data` is null when no quote could be produced at all.
+ */
+export interface RefreshAllSymbolResult {
+  symbol: string;
+  success: boolean;
+  cached: boolean;
+  data: StockQuote | null;
+}
+
+/**
+ * POST /api/stocks/refresh-all response (B10): one rate-limited sweep over
+ * all tracked stocks instead of 15 parallel per-symbol refreshes.
+ */
+export interface RefreshAllResult {
+  results: RefreshAllSymbolResult[];
+  freshCount: number;
+  cachedCount: number;
+  failedCount: number;
+}
+
 export interface WebSocketMessage {
   type: 'quote' | 'error' | 'connected' | 'historicalUpdate';
   data?: StockQuote;

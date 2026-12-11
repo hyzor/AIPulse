@@ -16,6 +16,8 @@ export type {
   CollectionGap,
   GapDetectionResult,
   GapSummary,
+  RefreshAllSymbolResult,
+  RefreshAllResult,
 } from '@aipulse/shared';
 
 export interface FinnhubQuote {

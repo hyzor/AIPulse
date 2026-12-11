@@ -138,7 +138,13 @@ class FinnhubWebSocketService {
         lastResubscribeAt = now;
         logger.info(`[FinnhubWS] Re-sending subscriptions for ${TRACKED_STOCKS.length} symbols (feed health)`);
         for (const symbol of TRACKED_STOCKS) {
-          this.ws?.send(JSON.stringify({ type: 'subscribe', symbol }));
+          // B9: never send on a socket that is no longer open — the
+          // `connected` flag is only cleared on 'close', so it can still
+          // be true while the socket is CLOSING. A dropped resubscribe is
+          // harmless: reconnect re-subscribes on 'open'.
+          if (this.ws?.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'subscribe', symbol }));
+          }
         }
       }
 

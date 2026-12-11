@@ -482,3 +482,84 @@ describe('CandleBufferService.flushRedisToDatabase', () => {
     expect(await service.flushRedisToDatabase()).toBe(0);
   });
 });
+
+describe('CandleBufferService.flushPendingBuffersToDatabase (B12 shutdown fallback)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInsertCandles1m.mockResolvedValue(1);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Build one closed-minute bar stuck in `pendingFlushes` (B8): Redis down
+  // at the rollover, so the minute-one flush fails and is retained.
+  async function withPendingBar(): Promise<{ service: CandleBufferService; minuteOne: number }> {
+    const service = new CandleBufferService();
+    const minuteOne = new Date('2026-01-05T15:00:00Z').getTime();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+
+    mockAddCandle.mockRejectedValue(new Error('Redis down'));
+    service.updatePrice('NVDA', 150, 100, minuteOne + 5000, 'api');
+    service.updatePrice('NVDA', 155, 10, minuteTwo + 5000, 'api');
+    // Let the fire-and-forget rollover flush settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(service.getStats().pendingFlushes).toBe(1);
+    return { service, minuteOne };
+  }
+
+  it('writes closed pending bars directly to the DB and clears them', async () => {
+    const { service, minuteOne } = await withPendingBar();
+
+    const result = await service.flushPendingBuffersToDatabase();
+
+    expect(result).toEqual({ saved: 1, lost: 0 });
+    expect(mockInsertCandles1m).toHaveBeenCalledTimes(1);
+    const inserted = mockInsertCandles1m.mock.calls[0]?.[0] as unknown[];
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
+      symbol: 'NVDA',
+      open: 150,
+      high: 150,
+      low: 150,
+      close: 150,
+      volume: 100,
+    });
+    expect((inserted[0] as { time: Date }).time.getTime()).toBe(minuteOne);
+    expect(service.getStats().pendingFlushes).toBe(0);
+  });
+
+  it('does nothing when nothing is pending', async () => {
+    const service = new CandleBufferService();
+
+    await expect(service.flushPendingBuffersToDatabase()).resolves.toEqual({ saved: 0, lost: 0 });
+    expect(mockInsertCandles1m).not.toHaveBeenCalled();
+  });
+
+  it('leaves pending bars in place and reports them lost when the DB insert fails', async () => {
+    const { service } = await withPendingBar();
+    mockInsertCandles1m.mockRejectedValue(new Error('DB down'));
+
+    const result = await service.flushPendingBuffersToDatabase();
+
+    expect(result).toEqual({ saved: 0, lost: 1 });
+    expect(service.getStats().pendingFlushes).toBe(1);
+  });
+
+  it('never writes the live open-minute buffer to the DB', async () => {
+    const { service } = await withPendingBar();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+
+    await service.flushPendingBuffersToDatabase();
+
+    const inserted = mockInsertCandles1m.mock.calls[0]?.[0] as { time: Date }[];
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]?.time.getTime()).not.toBe(minuteTwo);
+    // The live buffer is untouched by the fallback.
+    expect(service.getStats().l1Buffers).toBe(1);
+  });
+});

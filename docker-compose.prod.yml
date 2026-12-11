@@ -13,6 +13,11 @@ services:
   aipulse:
     build: .
     container_name: aipulse
+    # Graceful shutdown is budgeted at 30s in code (backend/src/utils/shutdown.ts:
+    # bounded flush/close steps plus a watchdog). Docker's default 10s grace
+    # would SIGKILL the process mid-shutdown — before the pending-bars DB
+    # fallback — so allow the full budget plus margin.
+    stop_grace_period: 35s
     ports:
       - "3001:3001"
     environment:

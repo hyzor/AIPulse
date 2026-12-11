@@ -31,6 +31,9 @@ export interface LatestQuote {
 class DatabaseService {
   private pool: Pool;
   private isConnected: boolean = false;
+  // pg's pool.end() throws when called twice; shutdown must be able to run
+  // (and be retried) without that turning into a fatal error (B12).
+  private disconnectCalled: boolean = false;
 
   constructor() {
     const connectionString = process.env.DATABASE_URL;
@@ -62,6 +65,7 @@ class DatabaseService {
       client.release();
 
       this.isConnected = true;
+      this.disconnectCalled = false;
       logger.info('[Database] Connected to TimescaleDB');
       return true;
     } catch (error) {
@@ -71,9 +75,20 @@ class DatabaseService {
     }
   }
 
+  // Idempotent and never throws (B12): safe to call when the pool never
+  // connected, when the DB is down, or twice in one shutdown.
   async disconnect(): Promise<void> {
-    await this.pool.end();
-    this.isConnected = false;
+    if (this.disconnectCalled) { return; }
+    this.disconnectCalled = true;
+
+    try {
+      await this.pool.end();
+    } catch (error) {
+      logger.error('[Database] Error disconnecting:', error);
+    } finally {
+      this.isConnected = false;
+    }
+
     logger.info('[Database] Disconnected from TimescaleDB');
   }
 

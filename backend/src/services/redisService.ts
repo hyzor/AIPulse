@@ -1,6 +1,7 @@
 import { createClient } from 'redis';
 
 import { logger } from '../utils/logger';
+import { withTimeout } from '../utils/shutdown';
 
 import type { RedisClientType } from 'redis';
 
@@ -114,12 +115,35 @@ class RedisService {
     }
   }
 
+  // Disconnect safely from any client state (B12). `quit()` hangs forever
+  // when the server is unreachable — it waits for a reply that never comes
+  // — and throws when the client was never connected, so a bare
+  // `await client.quit()` used to hang shutdown (or surface as an unhandled
+  // rejection) whenever Redis was down. QUIT only runs while the socket is
+  // live; otherwise the client is destroyed, which also stops the reconnect
+  // loop so the process can exit. Never throws.
   async disconnect(): Promise<void> {
-    if (this.client) {
-      await this.client.quit();
-      this.isConnected = false;
-      logger.info('[Redis] Disconnected');
+    const { client } = this;
+    if (!client) { return; }
+    this.client = null;
+    this.isConnected = false;
+
+    try {
+      if (client.isReady) {
+        await withTimeout(client.quit(), 2000, 'Redis QUIT');
+      }
+    } catch (error) {
+      logger.error('[Redis] Error during disconnect:', error);
+    } finally {
+      // destroy() is synchronous and safe on any client state.
+      try {
+        client.destroy();
+      } catch {
+        // Already destroyed.
+      }
     }
+
+    logger.info('[Redis] Disconnected');
   }
 
   getConnectionStatus(): boolean {

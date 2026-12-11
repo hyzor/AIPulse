@@ -335,6 +335,42 @@ export class CandleBufferService {
     }
   }
 
+  // Persist closed-minute buffers that could not be written to Redis (B12
+  // shutdown fallback, B8 residual). Only the closed minutes held in
+  // `pendingFlushes` are written — the open minute in `buffers` is a partial
+  // bar and must never reach the DB (see flushRedisToDatabase). Writes go
+  // through insertCandles1m, which upserts by (time, symbol), so a bar that
+  // already reached Redis/DB cannot duplicate. Buffers leave `pendingFlushes`
+  // only once written; on failure they stay pending and are reported lost
+  // (the process is exiting, so there is no later retry).
+  async flushPendingBuffersToDatabase(): Promise<{ saved: number; lost: number }> {
+    const pending = [...this.pendingFlushes.values()];
+    if (pending.length === 0) { return { saved: 0, lost: 0 }; }
+
+    const dbCandles: StockCandle[] = pending.map((buffer) => ({
+      time: new Date(buffer.startTime),
+      symbol: buffer.symbol,
+      open: buffer.open,
+      high: buffer.high,
+      low: buffer.low,
+      close: buffer.close,
+      volume: buffer.volume,
+      source: buffer.source,
+    }));
+
+    try {
+      const saved = await databaseService.insertCandles1m(dbCandles);
+      for (const buffer of pending) {
+        this.pendingFlushes.delete(`${buffer.symbol}:${buffer.startTime}`);
+      }
+      logger.info(`[CandleBuffer] Saved ${saved} pending bar(s) directly to DB at shutdown`);
+      return { saved, lost: pending.length - saved };
+    } catch (error) {
+      logger.error('[CandleBuffer] Could not save pending bars to DB at shutdown:', error);
+      return { saved: 0, lost: pending.length };
+    }
+  }
+
   // Update latest quote (real-time price)
   async updateLatestQuote(
     symbol: string,

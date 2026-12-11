@@ -6,6 +6,7 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
+  type TooltipContentProps,
 } from 'recharts';
 
 import type { CandleData } from '../types';
@@ -85,7 +86,7 @@ export function MiniAreaChart({
           <XAxis dataKey="t" hide />
           <YAxis domain={['auto', 'auto']} hide />
           <Tooltip
-            content={({ active, payload }) => {
+            content={({ active, payload }: TooltipContentProps) => {
               if (active && payload?.length) {
                 const point = payload[0].payload as ChartPoint;
                 return (

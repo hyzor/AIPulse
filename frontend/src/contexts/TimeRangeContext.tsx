@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 
 import { stockService } from '../services/stockService';
 import { TRACKED_STOCKS } from '../types';
 import { useMarketStatus } from './MarketStatusContext';
 
 import type { TimeRange, HistoricalDataCache, SymbolHistoryState } from '../types';
+import type { ReactNode } from 'react';
 
 interface DataAvailabilityInfo {
   availableTradingDays: number;
@@ -30,7 +31,7 @@ interface TimeRangeContextType {
 const TimeRangeContext = createContext<TimeRangeContextType | undefined>(undefined);
 
 interface TimeRangeProviderProps {
-  children: React.ReactNode;
+  children: ReactNode;
   historicalUpdates?: Map<string, number>; // Map of symbol -> timestamp of last update
 }
 

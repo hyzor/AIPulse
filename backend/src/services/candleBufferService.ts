@@ -22,6 +22,14 @@ export type CandleVolumeKind = 'per-trade' | 'cumulative';
 
 export class CandleBufferService {
   private buffers: Map<string, CandleBuffer> = new Map();
+  // Closed-minute buffers whose Redis write failed (B8). A buffer leaves
+  // `buffers` the moment the minute rolls over, so a failed rollover flush
+  // has nowhere to go back to — without this map the closed minute would
+  // be lost forever. Entries are keyed by symbol + minute so several
+  // failed rollovers for one symbol are all kept, and are removed only
+  // once their contents are durably written (Redis upserts by
+  // (symbol, minute), so a retry can never duplicate a candle).
+  private pendingFlushes: Map<string, CandleBuffer> = new Map();
   // Last cumulative daily volume seen per symbol, from 'cumulative' ticks
   // (Finnhub /quote `v`). REST samples arrive ~60s apart — typically one per
   // minute — so the baseline must live on the service, not on the per-minute
@@ -108,9 +116,26 @@ export class CandleBufferService {
     let buffer = this.buffers.get(symbol);
 
     if (buffer?.startTime !== minuteTimestamp) {
-      // If we have an existing buffer from a different minute, flush it first
+      // If we have an existing buffer from a different minute, flush it first.
+      // updatePrice is synchronous and sits on the hot WebSocket trade path,
+      // so the flush cannot be awaited here — but a failed rollover flush
+      // must not drop the bar (B8): the old buffer leaves `buffers` as soon
+      // as the new minute's buffer replaces it, so retain it in
+      // `pendingFlushes` for the next flushL1ToRedis retry instead.
       if (buffer && buffer.startTime !== minuteTimestamp) {
-        this.flushBufferToRedis(buffer);
+        const closedBuffer = buffer;
+        void this.flushBufferToRedis(closedBuffer).then(
+          (flushed) => {
+            if (!flushed) {
+              this.retainForRetry(closedBuffer);
+            }
+          },
+          () => {
+            // flushBufferToRedis swallows its own errors today; if that ever
+            // changes, a rejection must still retain the bar, never drop it.
+            this.retainForRetry(closedBuffer);
+          },
+        );
       }
 
       // Create new buffer for this minute
@@ -169,9 +194,19 @@ export class CandleBufferService {
     return volume;
   }
 
-  // Flush a single buffer to Redis
-  private async flushBufferToRedis(buffer: CandleBuffer): Promise<void> {
-    if (buffer.updates === 0) { return; }
+  // Retain a closed-minute buffer whose Redis write failed, for retry by
+  // the next flushL1ToRedis. Keyed by symbol + minute so several failed
+  // rollovers for one symbol are all kept.
+  private retainForRetry(buffer: CandleBuffer): void {
+    this.pendingFlushes.set(`${buffer.symbol}:${buffer.startTime}`, buffer);
+    logger.warn(`[CandleBuffer] Keeping ${buffer.symbol} @ ${new Date(buffer.startTime).toISOString()} for retry after failed flush`);
+  }
+
+  // Flush a single buffer to Redis. Returns true when the candle was
+  // written, false when the write failed (the error is logged). The caller
+  // decides what happens to a failed buffer — it must never be dropped.
+  private async flushBufferToRedis(buffer: CandleBuffer): Promise<boolean> {
+    if (buffer.updates === 0) { return true; }
 
     const candle: RedisCandle = {
       time: buffer.startTime,
@@ -187,8 +222,10 @@ export class CandleBufferService {
     try {
       await redisService.addCandle(buffer.symbol, candle);
       logger.info(`[CandleBuffer] Flushed 1m candle to Redis: ${buffer.symbol} @ ${new Date(buffer.startTime).toISOString()}`);
+      return true;
     } catch (error) {
       logger.error(`[CandleBuffer] Error flushing to Redis: ${buffer.symbol}`, error);
+      return false;
     }
   }
 
@@ -197,18 +234,43 @@ export class CandleBufferService {
   // continuously within a minute; clearing mid-minute would truncate the bar
   // (Redis upserts per minute, so the last write would win with partial data).
   // Buffers accumulate until the minute rolls over and are flushed complete.
+  // Failed rollover flushes are retried here too: buffers whose write failed
+  // at rollover are held in `pendingFlushes` and removed only once their
+  // contents are durably written (B8).
   async flushL1ToRedis(): Promise<void> {
-    const promises: Promise<void>[] = [];
+    const attempts: { pendingKey: string | null; buffer: CandleBuffer }[] = [];
 
     for (const [, buffer] of this.buffers.entries()) {
       if (buffer.updates > 0) {
-        promises.push(this.flushBufferToRedis(buffer));
+        attempts.push({ pendingKey: null, buffer });
+      }
+    }
+    for (const [pendingKey, buffer] of this.pendingFlushes.entries()) {
+      attempts.push({ pendingKey, buffer });
+    }
+
+    const results = await Promise.all(
+      attempts.map(async ({ pendingKey, buffer }) => ({
+        pendingKey,
+        flushed: await this.flushBufferToRedis(buffer),
+      })),
+    );
+
+    let pendingRetried = 0;
+    for (const { pendingKey, flushed } of results) {
+      if (pendingKey === null) { continue; }
+      pendingRetried++;
+      if (flushed) {
+        this.pendingFlushes.delete(pendingKey);
       }
     }
 
-    await Promise.all(promises);
-
-    logger.info(`[CandleBuffer] Flushed ${promises.length} buffers to Redis`);
+    const stillPending = this.pendingFlushes.size;
+    const pendingNote =
+      pendingRetried > 0 || stillPending > 0
+        ? ` (${pendingRetried} pending retried, ${stillPending} still pending)`
+        : '';
+    logger.info(`[CandleBuffer] Flushed ${attempts.length} buffers to Redis${pendingNote}`);
   }
 
   // Flush Redis candles to TimescaleDB
@@ -437,6 +499,7 @@ export class CandleBufferService {
   getStats(): {
     l1Buffers: number;
     l1TotalUpdates: number;
+    pendingFlushes: number;
   } {
     let totalUpdates = 0;
     for (const buffer of this.buffers.values()) {
@@ -446,6 +509,7 @@ export class CandleBufferService {
     return {
       l1Buffers: this.buffers.size,
       l1TotalUpdates: totalUpdates,
+      pendingFlushes: this.pendingFlushes.size,
     };
   }
 }

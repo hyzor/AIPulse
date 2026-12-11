@@ -85,7 +85,7 @@ describe('CandleBufferService.updatePrice', () => {
       volume: 100,
       source: 'api',
     }));
-    expect(service.getStats()).toEqual({ l1Buffers: 1, l1TotalUpdates: 1 });
+    expect(service.getStats()).toEqual({ l1Buffers: 1, l1TotalUpdates: 1, pendingFlushes: 0 });
   });
 
   it('aggregates ticks within the same minute into one OHLCV bar', async () => {
@@ -105,7 +105,7 @@ describe('CandleBufferService.updatePrice', () => {
       close: 149,
       volume: 350,
     }));
-    expect(service.getStats()).toEqual({ l1Buffers: 1, l1TotalUpdates: 3 });
+    expect(service.getStats()).toEqual({ l1Buffers: 1, l1TotalUpdates: 3, pendingFlushes: 0 });
   });
 
   it('flushes the previous minute and starts a new buffer on rollover', async () => {
@@ -125,7 +125,7 @@ describe('CandleBufferService.updatePrice', () => {
       close: 150,
       volume: 100,
     }));
-    expect(service.getStats()).toEqual({ l1Buffers: 1, l1TotalUpdates: 1 });
+    expect(service.getStats()).toEqual({ l1Buffers: 1, l1TotalUpdates: 1, pendingFlushes: 0 });
   });
 
   it('upgrades the buffer source to websocket, and never downgrades it', async () => {
@@ -153,7 +153,7 @@ describe('CandleBufferService.updatePrice', () => {
     expect(mockAddCandle).toHaveBeenCalledTimes(2);
 
     // Buffers stay until the minute rolls over (see the note in flushL1ToRedis).
-    expect(service.getStats()).toEqual({ l1Buffers: 2, l1TotalUpdates: 2 });
+    expect(service.getStats()).toEqual({ l1Buffers: 2, l1TotalUpdates: 2, pendingFlushes: 0 });
   });
 });
 
@@ -301,6 +301,132 @@ describe('CandleBufferService.updatePrice with cumulative volume (B3)', () => {
     expect(mockAddCandle).toHaveBeenCalledTimes(2);
     expect(mockAddCandle).toHaveBeenNthCalledWith(1, 'NVDA', expect.objectContaining({ volume: 1200 }));
     expect(mockAddCandle).toHaveBeenNthCalledWith(2, 'NVDA', expect.objectContaining({ volume: 1200 }));
+  });
+});
+
+describe('CandleBufferService failed flush retention (B8)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function writtenTimes(): number[] {
+    return mockAddCandle.mock.calls.map((call) => (call[1] as RedisCandle).time);
+  }
+
+  it('retains a rolled-over buffer when its Redis write fails and writes it once Redis recovers', async () => {
+    const service = new CandleBufferService();
+    const minuteOne = new Date('2026-01-05T15:00:00Z').getTime();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+
+    mockAddCandle.mockRejectedValue(new Error('Redis down'));
+
+    service.updatePrice('NVDA', 150, 100, minuteOne + 5000, 'api');
+    // Rollover: the minute-one flush fires and fails.
+    service.updatePrice('NVDA', 155, 10, minuteTwo + 5000, 'api');
+    // Let the fire-and-forget rollover flush settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The failed write was attempted once...
+    expect(mockAddCandle).toHaveBeenCalledTimes(1);
+    expect(mockAddCandle).toHaveBeenCalledWith('NVDA', expect.objectContaining({ time: minuteOne }));
+
+    // Redis recovers; the next flush must write the retained candle.
+    mockAddCandle.mockResolvedValue(undefined);
+    await service.flushL1ToRedis();
+
+    // Failed attempt + successful retry (and the live minute-two buffer).
+    expect(writtenTimes().filter((t) => t === minuteOne)).toHaveLength(2);
+    expect(service.getStats().pendingFlushes).toBe(0);
+  });
+
+  it('retries a failed mid-minute flush on the next flush instead of dropping it', async () => {
+    const service = new CandleBufferService();
+    const base = new Date('2026-01-05T15:00:00Z').getTime();
+
+    mockAddCandle.mockRejectedValue(new Error('Redis down'));
+    service.updatePrice('NVDA', 150, 100, base + 1000, 'api');
+    await service.flushL1ToRedis();
+    expect(mockAddCandle).toHaveBeenCalledTimes(1);
+
+    mockAddCandle.mockResolvedValue(undefined);
+    await service.flushL1ToRedis();
+
+    expect(mockAddCandle).toHaveBeenCalledTimes(2);
+    expect(mockAddCandle).toHaveBeenNthCalledWith(2, 'NVDA', expect.objectContaining({
+      time: base,
+      volume: 100,
+    }));
+  });
+
+  it('does not duplicate a rolled-over candle when the rollover flush succeeds', async () => {
+    const service = new CandleBufferService();
+    const minuteOne = new Date('2026-01-05T15:00:00Z').getTime();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+
+    service.updatePrice('NVDA', 150, 100, minuteOne + 5000, 'api');
+    service.updatePrice('NVDA', 155, 10, minuteTwo + 5000, 'api');
+    // Let the fire-and-forget rollover flush settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await service.flushL1ToRedis();
+
+    expect(writtenTimes().filter((t) => t === minuteOne)).toHaveLength(1);
+    expect(service.getStats().pendingFlushes).toBe(0);
+  });
+
+  it('retains every failed rollover for a symbol, not just the latest', async () => {
+    const service = new CandleBufferService();
+    const minuteOne = new Date('2026-01-05T15:00:00Z').getTime();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+    const minuteThree = new Date('2026-01-05T15:02:00Z').getTime();
+
+    mockAddCandle.mockRejectedValue(new Error('Redis down'));
+
+    service.updatePrice('NVDA', 150, 100, minuteOne + 5000, 'api');
+    service.updatePrice('NVDA', 151, 100, minuteTwo + 5000, 'api');
+    service.updatePrice('NVDA', 152, 100, minuteThree + 5000, 'api');
+    // Let both fire-and-forget rollover flushes settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mockAddCandle).toHaveBeenCalledTimes(2);
+    expect(service.getStats().pendingFlushes).toBe(2);
+
+    mockAddCandle.mockResolvedValue(undefined);
+    await service.flushL1ToRedis();
+
+    // Failed attempt + successful retry for each rolled-over minute.
+    expect(writtenTimes().filter((t) => t === minuteOne)).toHaveLength(2);
+    expect(writtenTimes().filter((t) => t === minuteTwo)).toHaveLength(2);
+    expect(service.getStats().pendingFlushes).toBe(0);
+  });
+
+  it('keeps a failed buffer pending across repeated failed flushes', async () => {
+    const service = new CandleBufferService();
+    const minuteOne = new Date('2026-01-05T15:00:00Z').getTime();
+    const minuteTwo = new Date('2026-01-05T15:01:00Z').getTime();
+
+    mockAddCandle.mockRejectedValue(new Error('Redis down'));
+
+    service.updatePrice('NVDA', 150, 100, minuteOne + 5000, 'api');
+    service.updatePrice('NVDA', 155, 10, minuteTwo + 5000, 'api');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(service.getStats().pendingFlushes).toBe(1);
+
+    // Still down: the retry is attempted and the buffer stays pending.
+    await service.flushL1ToRedis();
+    expect(mockAddCandle).toHaveBeenCalledTimes(3); // rollover + live + pending retry
+    expect(service.getStats().pendingFlushes).toBe(1);
+
+    mockAddCandle.mockResolvedValue(undefined);
+    await service.flushL1ToRedis();
+    expect(writtenTimes().filter((t) => t === minuteOne)).toHaveLength(3);
+    expect(service.getStats().pendingFlushes).toBe(0);
   });
 });
 

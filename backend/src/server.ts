@@ -24,6 +24,15 @@ import { finnhubWebSocketService } from './services/finnhubWebSocketService';
 import { redisService } from './services/redisService';
 import { refreshAllStocks } from './services/refreshService';
 import { logger } from './utils/logger';
+import {
+  SHUTDOWN_CLOSE_TIMEOUT_MS,
+  SHUTDOWN_DISCONNECT_TIMEOUT_MS,
+  SHUTDOWN_FLUSH_TIMEOUT_MS,
+  SHUTDOWN_TOTAL_TIMEOUT_MS,
+  closeHttpServer,
+  closeWebSocketServer,
+  withTimeout,
+} from './utils/shutdown';
 import { broadcastToSubscribers, sendToClient } from './utils/wsBroadcast';
 
 import type { WebSocketMessage, StockQuote, HealthStatus } from './types';
@@ -480,62 +489,129 @@ candleBufferService.updateLatestQuote = async (
   broadcastToSymbol(symbol, stockQuote);
 };
 
-// Graceful shutdown handler
-async function gracefulShutdown(signal: string): Promise<void> {
-  logger.info(`\n[Shutdown] Received ${signal}. Starting graceful shutdown...`);
+// One shutdown step: bounded by a timeout, and a failure never blocks the
+// remaining steps. Returns whether the step completed.
+async function shutdownStep<T>(
+  label: string,
+  fn: () => Promise<T>,
+  timeoutMs: number,
+): Promise<{ ok: boolean; value?: T }> {
+  logger.info(`[Shutdown] ${label}...`);
+  let result: Promise<T>;
+  try {
+    result = fn();
+  } catch (error) {
+    logger.error(`[Shutdown] ${label} failed — continuing shutdown:`, error);
+    return { ok: false };
+  }
+  try {
+    const value = await withTimeout(result, timeoutMs, label);
+    return { ok: true, value };
+  } catch (error) {
+    logger.error(`[Shutdown] ${label} failed or timed out — continuing shutdown:`, error);
+    return { ok: false };
+  }
+}
 
-  // Stop Finnhub WebSocket feed first - no new trades after this point
-  finnhubWebSocketService.stop();
+// Graceful shutdown handler (B12).
+//
+// Every step is bounded by a timeout and a failure in one step never blocks
+// the rest: a down Redis/DB used to hang shutdown forever (flush commands
+// queueing on a dead Redis, `redisService.disconnect()` waiting on a QUIT
+// that never answers, `server.close()` never awaited). A watchdog force-exits
+// if the whole shutdown runs past SHUTDOWN_TOTAL_TIMEOUT_MS.
+//
+// Exit code: 0 for a signal-initiated shutdown — an operator stopping the
+// process must not look like a crash to the process manager — and 1 for a
+// fatal error (uncaught exception / unhandled rejection / failed init), so
+// Docker/systemd restarts it.
+let shutdownStarted = false;
 
-  // Stop candle buffer timers
-  logger.info('[Shutdown] Stopping candle buffer timers...');
-  candleBufferService.stop();
+async function gracefulShutdown(signal: string, exitCode = 0): Promise<void> {
+  if (shutdownStarted) {
+    logger.warn(`[Shutdown] Already shutting down; received ${signal} — exiting immediately.`);
+    process.exit(exitCode);
+    return;
+  }
+  shutdownStarted = true;
 
-  // Flush L1 cache to Redis
-  logger.info('[Shutdown] Flushing L1 cache to Redis...');
-  await candleBufferService.flushL1ToRedis();
+  const watchdog = setTimeout(() => {
+    logger.error(`[Shutdown] Shutdown did not finish within ${SHUTDOWN_TOTAL_TIMEOUT_MS}ms — forcing exit.`);
+    process.exit(exitCode);
+  }, SHUTDOWN_TOTAL_TIMEOUT_MS);
 
-  // Flush Redis to TimescaleDB
-  logger.info('[Shutdown] Flushing Redis to TimescaleDB...');
-  await candleBufferService.flushRedisToDatabase();
+  try {
+    logger.info(`\n[Shutdown] Received ${signal}. Starting graceful shutdown...`);
 
-  // Close WebSocket server
-  logger.info('[Shutdown] Closing WebSocket server...');
-  wss.clients.forEach((ws) => {
-    ws.terminate();
-  });
-  wss.close();
+    // Stop the collectors first — no new trades or fetches after this point.
+    // The background collector was never stopped here before: its interval
+    // kept the event loop alive (and kept collecting) while shutting down.
+    backgroundCollector.stop();
+    finnhubWebSocketService.stop();
+    candleBufferService.stop();
 
-  // Close HTTP server
-  logger.info('[Shutdown] Closing HTTP server...');
-  server.close(() => {
-    logger.info('[Shutdown] HTTP server closed');
-  });
+    // Flush L1 cache to Redis, then Redis to TimescaleDB.
+    const l1 = await shutdownStep('Flushing L1 cache to Redis', () => candleBufferService.flushL1ToRedis(), SHUTDOWN_FLUSH_TIMEOUT_MS);
+    await shutdownStep('Flushing Redis to TimescaleDB', () => candleBufferService.flushRedisToDatabase(), SHUTDOWN_FLUSH_TIMEOUT_MS);
 
-  // Disconnect from Redis
-  logger.info('[Shutdown] Disconnecting from Redis...');
-  await redisService.disconnect();
+    // Closed-minute bars that never reached Redis are still only in memory
+    // (B8). If the DB is reachable, write them there directly; otherwise say
+    // exactly what is being lost instead of dropping it silently.
+    const { pendingFlushes, l1Buffers } = candleBufferService.getStats();
+    if (pendingFlushes > 0) {
+      if (databaseService.getConnectionStatus()) {
+        const fallback = await shutdownStep('Saving pending bars directly to DB', () => candleBufferService.flushPendingBuffersToDatabase(), SHUTDOWN_FLUSH_TIMEOUT_MS);
+        if (fallback.ok && fallback.value !== undefined && fallback.value.lost > 0) {
+          logger.error(`[Shutdown] ${fallback.value.lost} closed-minute bar(s) could not be saved — data lost.`);
+        }
+      } else {
+        logger.error(`[Shutdown] ${pendingFlushes} closed-minute bar(s) could not be saved — Redis and DB are both unreachable. Data lost.`);
+      }
+    }
+    // The open-minute buffers are partial bars: they must never reach the DB
+    // (see flushRedisToDatabase), so when the L1 flush did not complete they
+    // are lost — log that instead of dropping them silently.
+    if (!l1.ok && l1Buffers > 0) {
+      logger.error(`[Shutdown] ${l1Buffers} open-minute buffer(s) could not be flushed — data lost.`);
+    }
 
-  // Disconnect from TimescaleDB
-  logger.info('[Shutdown] Disconnecting from TimescaleDB...');
-  await databaseService.disconnect();
+    // Close WebSocket server (terminate clients, then await the close).
+    wss.clients.forEach((ws) => {
+      ws.terminate();
+    });
+    await shutdownStep('Closing WebSocket server', () => closeWebSocketServer(wss, SHUTDOWN_CLOSE_TIMEOUT_MS), SHUTDOWN_CLOSE_TIMEOUT_MS);
+
+    // Close HTTP server — awaited now: in-flight requests finish instead of
+    // being cut off by process.exit. Bounded so a stuck keep-alive
+    // connection cannot hang shutdown forever.
+    await shutdownStep('Closing HTTP server', () => closeHttpServer(server, SHUTDOWN_CLOSE_TIMEOUT_MS), SHUTDOWN_CLOSE_TIMEOUT_MS);
+
+    await shutdownStep('Disconnecting from Redis', () => redisService.disconnect(), SHUTDOWN_DISCONNECT_TIMEOUT_MS);
+    await shutdownStep('Disconnecting from TimescaleDB', () => databaseService.disconnect(), SHUTDOWN_DISCONNECT_TIMEOUT_MS);
+  } finally {
+    clearTimeout(watchdog);
+  }
 
   logger.info('[Shutdown] All connections closed. Exiting.');
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 // Register shutdown handlers
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => { void gracefulShutdown('SIGTERM', 0); });
+process.on('SIGINT', () => { void gracefulShutdown('SIGINT', 0); });
 
-// Handle uncaught errors
+// Handle uncaught errors — fatal: shut down and exit non-zero so the
+// process manager restarts the process. Previously an uncaught exception
+// exited 0 via gracefulShutdown, and an unhandled rejection only logged and
+// kept the process running in an unknown state.
 process.on('uncaughtException', (error) => {
   logger.error('[Fatal] Uncaught exception:', error);
-  gracefulShutdown('uncaughtException');
+  void gracefulShutdown('uncaughtException', 1);
 });
 
 process.on('unhandledRejection', (reason, promise) => {
   logger.error('[Fatal] Unhandled rejection at:', promise, 'reason:', reason);
+  void gracefulShutdown('unhandledRejection', 1);
 });
 
 // Initialize services and start server

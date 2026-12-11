@@ -7,11 +7,16 @@
  * own holiday status, which it fetches from the backend rather than from
  * the holiday table here (see frontend/src/utils/marketHolidayCache.ts).
  *
- * Boundary semantics (audit bug B6, intentionally NOT unified):
- * `isMarketOpen` includes exactly 16:00 ET (`timeDecimal <= closeDecimal`)
- * so the backend collects the final candle at market close. The frontend's
- * `checkMarketOpen` excludes 16:00 (`timeDecimal < close`); it is built on
- * the ET helpers exported here, not on `isMarketOpen`.
+ * Boundary semantics (audit bug B6, unified): the market is open on the
+ * half-open interval [9:30, 16:00) ET — 9:30 AM is open, 4:00 PM is closed.
+ * 16:00 ET is the close, so trading has stopped by then. Every helper that
+ * answers "is the market open" uses this convention: `isMarketOpen`,
+ * `getMarketStatus` (which delegates to `isMarketOpen`), and the frontend's
+ * `checkMarketOpen` (built on the ET helpers exported here).
+ * The final candle at the close is still collected: the backend's
+ * background collector triggers an explicit final collection at 15:59 ET
+ * via `isMarketClosingSoon(1)`, so nothing depends on the 16:00 minute
+ * itself being "open".
  */
 
 import type { NextTradingDayInfo } from './types';
@@ -285,16 +290,12 @@ export function isMarketOpen(now: Date = new Date()): boolean {
     return false; // Holiday
   }
 
-  // Check market hours (9:30 AM - 4:00 PM ET)
-  // Note: We include the closing minute (timeDecimal <= closeDecimal) to ensure
-  // we collect the final candle at exactly 4:00 PM ET (market close).
-  // This differs deliberately from the frontend's checkMarketOpen, which
-  // excludes 16:00 (audit bug B6, out of scope for this refactor).
+  // Check market hours (9:30 AM - 4:00 PM ET, half-open: 16:00 is closed).
+  // The close is exclusive: at exactly 4:00 PM ET trading has stopped.
+  // See the module header (audit bug B6) for why this is unified.
   const { timeDecimal } = getTimeInET(now);
-  const openDecimal = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60; // 9.5
-  const closeDecimal = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60; // 16.0
 
-  return timeDecimal >= openDecimal && timeDecimal <= closeDecimal;
+  return timeDecimal >= MARKET_OPEN_DECIMAL && timeDecimal < MARKET_CLOSE_DECIMAL;
 }
 
 /**
@@ -363,6 +364,20 @@ export function getTradingDayBounds(date: Date = new Date()): { from: Date; to: 
 }
 
 /**
+ * Round a quote timestamp up to that trading day's market close (16:00 ET),
+ * or return it unchanged when it is already after the close.
+ *
+ * The close is computed from the quote's ET date via getTradingDayBounds,
+ * so it is DST-aware: 21:00 UTC in EST, 20:00 UTC in EDT. Used by the
+ * backend's smooth-1D query to display a pre-close quote at the close
+ * (audit bug B6: this used to be hardcoded to 20:00 UTC, wrong in EST).
+ */
+export function roundQuoteToMarketClose(quoteTimestamp: Date): Date {
+  const { to: marketClose } = getTradingDayBounds(quoteTimestamp);
+  return quoteTimestamp.getTime() <= marketClose.getTime() ? marketClose : quoteTimestamp;
+}
+
+/**
  * Get the previous trading day bounds (for when market is closed)
  * Returns UTC timestamps for the previous trading day's market hours
  *
@@ -396,10 +411,12 @@ export function getMarketStatus(now: Date = new Date()): MarketStatus {
   const isHoliday = MARKET_HOLIDAYS.has(dateStr);
   const tradingDay = !isWeekend && !isHoliday;
 
-  const openDecimal = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60;
-  const closeDecimal = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60;
+  // Single source of truth for "open": delegate to isMarketOpen so the
+  // status can never disagree with it at the 16:00 boundary (audit bug B6).
+  // The half-open [9:30, 16:00) convention lives there.
+  const open = isMarketOpen(now);
   const timeDecimal = hour + minute / 60;
-  const open = tradingDay && timeDecimal >= openDecimal && timeDecimal < closeDecimal;
+  const openDecimal = MARKET_OPEN_DECIMAL;
 
   const currentTimeET = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} ET`;
 

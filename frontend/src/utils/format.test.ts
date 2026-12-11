@@ -1,3 +1,4 @@
+import { isMarketOpen } from '@aipulse/shared';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import {
@@ -41,6 +42,7 @@ vi.mock('./marketHolidayCache', () => ({
 // Monday 2026-01-05, 10:00 ET == 15:00 UTC; Saturday is 2026-01-03.
 const MONDAY_10AM_ET = new Date('2026-01-05T15:00:00Z');
 const MONDAY_9AM_ET = new Date('2026-01-05T14:00:00Z');
+const MONDAY_359PM_ET = new Date('2026-01-05T20:59:00Z');
 const MONDAY_4PM_ET = new Date('2026-01-05T21:00:00Z');
 const SATURDAY_NOON_ET = new Date('2026-01-03T17:00:00Z');
 
@@ -147,6 +149,15 @@ describe('market-hours helpers', () => {
     expect(checkMarketOpen('NASDAQ', MONDAY_4PM_ET)).toBe(false);
     expect(checkMarketOpen('NASDAQ', SATURDAY_NOON_ET)).toBe(false);
     expect(checkMarketOpen('UNKNOWN', MONDAY_10AM_ET)).toBe(false);
+  });
+
+  it('checkMarketOpen agrees with the shared isMarketOpen at the 4:00 PM ET boundary (B6)', () => {
+    // Both use the half-open [9:30, 16:00) convention: 15:59 is open,
+    // 16:00 is closed. (The holiday cache is mocked to non-holiday here.)
+    expect(checkMarketOpen('NASDAQ', MONDAY_359PM_ET)).toBe(isMarketOpen(MONDAY_359PM_ET));
+    expect(checkMarketOpen('NASDAQ', MONDAY_359PM_ET)).toBe(true);
+    expect(checkMarketOpen('NASDAQ', MONDAY_4PM_ET)).toBe(isMarketOpen(MONDAY_4PM_ET));
+    expect(checkMarketOpen('NASDAQ', MONDAY_4PM_ET)).toBe(false);
   });
 
   it('isBeforeMarketOpen / isAfterMarketClose split the trading day', () => {

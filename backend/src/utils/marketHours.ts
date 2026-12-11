@@ -138,11 +138,11 @@ export function isMarketClosingSoon(minutesBeforeClose: number = 1, now: Date = 
   }
 
   // Check if we're within X minutes of market close
-  const { timeDecimal } = getTimeInET(now);
-  const closeDecimal = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60;
-
-  // Minutes until close
-  const minutesUntilClose = (closeDecimal - timeDecimal) * 60;
+  // Integer minute arithmetic: decimal hours introduce floating-point error
+  // at the boundary (1 minute before close computed as 1.0000000000000497),
+  // which made the check miss the final minute.
+  const { hour, minute } = getTimeInET(now);
+  const minutesUntilClose = MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE - (hour * 60 + minute);
 
   return minutesUntilClose > 0 && minutesUntilClose <= minutesBeforeClose;
 }
@@ -163,11 +163,9 @@ export function isMarketOpeningSoon(minutesBeforeOpen: number = 1, now: Date = n
   }
 
   // Check if we're within X minutes of market open
-  const { timeDecimal } = getTimeInET(now);
-  const openDecimal = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60;
-
-  // Minutes until open
-  const minutesUntilOpen = (openDecimal - timeDecimal) * 60;
+  // Integer minute arithmetic: see isMarketClosingSoon for why.
+  const { hour, minute } = getTimeInET(now);
+  const minutesUntilOpen = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MINUTE - (hour * 60 + minute);
 
   return minutesUntilOpen > 0 && minutesUntilOpen <= minutesBeforeOpen;
 }

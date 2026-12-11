@@ -17,7 +17,7 @@ export interface CandleBuffer {
   source: 'websocket' | 'api' | 'cache'; // Origin of the ticks aggregated into this bar
 }
 
-class CandleBufferService {
+export class CandleBufferService {
   private buffers: Map<string, CandleBuffer> = new Map();
   private l1ToRedisInterval: number;
   private redisToDbInterval: number;

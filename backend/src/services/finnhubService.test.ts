@@ -119,3 +119,69 @@ describe('finnhubService.getQuotes token cost (B10)', () => {
     expect(spent).toBe(0);
   });
 });
+
+describe('finnhubService.getStockSplits', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cacheService.flush();
+    mockRedisGetLatestQuote.mockResolvedValue(null);
+    mockDbGetLatestQuote.mockResolvedValue(null);
+    process.env.FINNHUB_API_KEY = 'test-key';
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('parses the /stock/split response into StockSplit entries', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ([
+        { symbol: 'SNDK', date: '2026-11-20', fromFactor: 1, toFactor: 8 },
+      ]),
+    });
+
+    const splits = await finnhubService.getStockSplits('SNDK', '2024-01-01', '2026-12-12');
+
+    expect(splits).toEqual([{ symbol: 'SNDK', date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/stock/split?symbol=SNDK&from=2024-01-01&to=2026-12-12');
+  });
+
+  it('filters out malformed entries', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ([
+        { symbol: 'SNDK', date: '2026-11-20', fromFactor: 1, toFactor: 8 },
+        { symbol: 'SNDK', date: '2020-01-01', fromFactor: 0, toFactor: 2 },
+        { symbol: '', date: '2020-01-01', fromFactor: 1, toFactor: 2 },
+      ]),
+    });
+
+    const splits = await finnhubService.getStockSplits('SNDK', '2024-01-01', '2026-12-12');
+
+    expect(splits).toEqual([{ symbol: 'SNDK', date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
+  });
+
+  it('returns null on the premium-only 403 (free plan) instead of throwing', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      json: async () => ({ error: 'You don\'t have access to this resource.' }),
+    });
+
+    const splits = await finnhubService.getStockSplits('SNDK', '2024-01-01', '2026-12-12');
+
+    expect(splits).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { TRACKED_STOCKS, isTrackedStock } from '@aipulse/shared';
-import { isMarketOpen, isTradingDay, getMarketStatus, getTradingDayBounds, getPreviousTradingDayBounds, getNextTradingDay, getHolidayName } from '@aipulse/shared';
+import { isMarketOpen, isTradingDay, getMarketStatus, getTradingDayBounds, getPreviousTradingDayBounds, getNextTradingDay, getHolidayName, adjustCandlesForSplits } from '@aipulse/shared';
 import { Router } from 'express';
 
 import { requireAdmin } from '../middleware/requireAdmin';
@@ -10,10 +10,11 @@ import { databaseService } from '../services/databaseService';
 import { finnhubService } from '../services/finnhubService';
 import { gapDetectionService } from '../services/gapDetectionService';
 import { redisService, type RedisCandle } from '../services/redisService';
+import { splitService } from '../services/splitService';
 import { logger } from '../utils/logger';
 
 
-import type { HistoryResponse, CandleData, FlushResult } from '../types';
+import type { HistoryResponse, CandleData, FlushResult, StockSplit } from '../types';
 
 /**
  * Aggregate 1m candles to a higher resolution (5m, 10m, 30m, 4h)
@@ -383,7 +384,13 @@ router.get('/stocks/:symbol/history', async (req, res) => {
           );
 
           if (apiCandles && apiCandles.length > 0) {
-            // Convert to database format and store
+            // NOTE on splits: Finnhub daily candles arrive already
+            // split-adjusted, while this app stores raw prices and adjusts
+            // at read time (see the history handler below). If this path
+            // ever runs with resolution 'D', those rows would be
+            // double-adjusted on read — un-adjust them at insert (multiply
+            // by getSplitAdjustmentFactor) before enabling it for 1d
+            // ranges. The path is off by default, so this is dormant.
             const dbFormatCandles = apiCandles.map((c) => ({
               time: new Date(c.t),
               symbol: uppercaseSymbol,
@@ -462,10 +469,34 @@ router.get('/stocks/:symbol/history', async (req, res) => {
     // Sort by timestamp to ensure proper order
     mergedCandles.sort((a, b) => a.t - b.t);
 
+    // Adjust for stock splits before anything is charted or compared across
+    // time. Stored candles are raw live-collected prices (Finnhub intraday
+    // data is unadjusted for splits), so without this a split reads as a
+    // cliff — SNDK's 8-for-1 on 20 Nov 2026 shows as an ~89% crash. The
+    // adjustment is by candle date, so the merged realtime point (today,
+    // post-split) is never touched, and the stored data needs no migration:
+    // the cliff disappears the moment this ships. The same adjustment fixes
+    // the frontend change% math (SectorHeatmap, CategoryPerformance), which
+    // derives change from these candles.
+    let splitsApplied: StockSplit[] = [];
+    let adjustedCandles = mergedCandles;
+    if (mergedCandles.length > 0) {
+      try {
+        const splits = await splitService.getSplits(uppercaseSymbol);
+        if (splits.length > 0) {
+          adjustedCandles = adjustCandlesForSplits(mergedCandles, splits);
+          splitsApplied = splits;
+        }
+      } catch (error) {
+        // Never fail a history request over splits: serve unadjusted.
+        logger.warn(`[API] Split adjustment skipped for ${uppercaseSymbol}:`, error);
+      }
+    }
+
     // If we need to aggregate to a higher resolution (5m, 10m, 30m, 4h), do it now
-    let finalCandles = mergedCandles;
-    if (isGeneratedResolution && mergedCandles.length > 0) {
-      finalCandles = aggregateCandles(mergedCandles, resolution);
+    let finalCandles = adjustedCandles;
+    if (isGeneratedResolution && adjustedCandles.length > 0) {
+      finalCandles = aggregateCandles(adjustedCandles, resolution);
     }
 
     // Determine if we have partial data (using fallback to Redis)
@@ -489,6 +520,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
         totalCandles: finalCandles.length,
         fetchedFromApi,
         redisAugmented: isPartial, // Indicate that Redis data was merged
+        splitsApplied: splitsApplied.map((s) => ({ date: s.date, fromFactor: s.fromFactor, toFactor: s.toFactor })),
       },
       timestamp: Date.now(),
     });

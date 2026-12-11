@@ -110,3 +110,74 @@ describe('stockService refresh (B10)', () => {
     expect(result.data.symbol).toBe('NVDA');
   });
 });
+
+describe('stockService getHistory (split markers)', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns splitsApplied from the history response meta', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          symbol: 'SNDK',
+          resolution: '1h',
+          from: '2026-11-01T00:00:00.000Z',
+          to: '2026-12-01T00:00:00.000Z',
+          candles: [],
+          cached: true,
+          partial: false,
+        },
+        meta: {
+          splitsApplied: [{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }],
+        },
+      }),
+    });
+
+    const result = await stockService.getHistory('SNDK', '30d');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
+  });
+
+  it('returns an empty splits list when the response has no meta', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          symbol: 'NVDA',
+          resolution: '1h',
+          from: '2026-11-01T00:00:00.000Z',
+          to: '2026-12-01T00:00:00.000Z',
+          candles: [],
+          cached: true,
+          partial: false,
+        },
+      }),
+    });
+
+    const result = await stockService.getHistory('NVDA', '30d');
+
+    expect(result.splitsApplied).toEqual([]);
+  });
+
+  it('throws when the backend rejects the history request', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ success: false, error: 'Failed to fetch history for SNDK' }),
+    });
+
+    await expect(stockService.getHistory('SNDK', '30d')).rejects.toThrow('Failed to fetch history for SNDK');
+  });
+});

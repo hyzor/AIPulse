@@ -1,4 +1,4 @@
-import type { ApiResponse, StockQuote, StockProfile, RateLimitStatus, HistoryResponse, TimeRange, NextTradingDayInfo, TodayStatus, EarningsEvent, GapDetectionResult, GapSummary, RefreshAllResult } from '../types';
+import type { ApiResponse, StockQuote, StockProfile, RateLimitStatus, HistoryResponse, TimeRange, NextTradingDayInfo, TodayStatus, EarningsEvent, GapDetectionResult, GapSummary, RefreshAllResult, SplitMeta } from '../types';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 
@@ -57,7 +57,14 @@ class StockService {
     return data.data;
   }
 
-  async getHistory(symbol: string, range: TimeRange, resolution?: '1m' | '5m' | '10m' | '30m' | '1h' | '4h' | '1d'): Promise<HistoryResponse> {
+  /**
+   * History for a symbol, with the splits the backend adjusted the candles
+   * for (`meta.splitsApplied`, see the history route). The splits drive the
+   * split markers in the full-size chart — the charted candles and the
+   * markers always come from the same response, so they can never disagree
+   * about which splits were applied.
+   */
+  async getHistory(symbol: string, range: TimeRange, resolution?: '1m' | '5m' | '10m' | '30m' | '1h' | '4h' | '1d'): Promise<HistoryResponse & { splitsApplied: SplitMeta[] }> {
     // Send client's current timestamp so server calculates range from user's timezone
     const now = Date.now();
 
@@ -68,13 +75,13 @@ class StockService {
     const response = await fetch(
       `${API_URL}/api/stocks/${symbol}/history?range=${range}${resolutionParam}&now=${now}`,
     );
-    const data: ApiResponse<HistoryResponse> = await response.json();
+    const data: ApiResponse<HistoryResponse> & { meta?: { splitsApplied?: SplitMeta[] } } = await response.json();
 
     if (!data.success) {
       throw new Error(data.error || `Failed to fetch history for ${symbol}`);
     }
 
-    return data.data;
+    return { ...data.data, splitsApplied: data.meta?.splitsApplied ?? [] };
   }
 
   /**

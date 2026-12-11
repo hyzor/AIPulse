@@ -20,6 +20,7 @@ import type {
   RefreshAllSymbolResult,
   StockProfile,
   StockQuote,
+  StockSplit,
   WebSocketMessage,
 } from '@aipulse/shared';
 
@@ -38,6 +39,7 @@ export type {
   RefreshAllSymbolResult,
   StockProfile,
   StockQuote,
+  StockSplit,
   WebSocketMessage,
 };
 
@@ -110,10 +112,20 @@ export type TimeRange = '1d' | '7d' | '30d';
 // Historical data state for a symbol
 export interface SymbolHistoryState {
   candles: CandleData[];
+  /** Splits the backend adjusted these candles for (history meta `splitsApplied`). */
+  splitsApplied?: SplitMeta[];
   loading: boolean;
   error: string | null;
   lastUpdated: number;
 }
+
+/**
+ * One split as the history endpoint reports it in `meta.splitsApplied`:
+ * the shared StockSplit without the symbol (the endpoint is per-symbol).
+ * Defined here rather than in @aipulse/shared because the backend keeps
+ * the symbol out of the meta — see splitMarkers.ts.
+ */
+export type SplitMeta = Omit<StockSplit, 'symbol'>;
 
 // Historical data cache structure
 export type HistoricalDataCache = {

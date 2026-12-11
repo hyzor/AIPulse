@@ -1,9 +1,10 @@
-import { TRACKED_STOCKS } from '../constants';
+import { TRACKED_STOCKS } from '@aipulse/shared';
+import { isMarketOpen, getMarketStatus, isMarketClosingSoon, isMarketOpeningSoon } from '@aipulse/shared';
+
 import { candleBufferService } from './candleBufferService';
 import { finnhubService } from './finnhubService';
 import { finnhubWebSocketService } from './finnhubWebSocketService';
 import { logger } from '../utils/logger';
-import { isMarketOpen, getMarketStatus, isMarketClosingSoon, isMarketOpeningSoon } from '../utils/marketHours';
 
 // Callback for notifying when historical data is updated
 let onHistoricalUpdate: ((_symbol: string) => void) | null = null;

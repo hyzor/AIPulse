@@ -1,10 +1,22 @@
 /**
- * Market hours utility for backend
+ * Market hours utility — shared by the backend and the frontend.
  *
- * Determines when US stock markets (NASDAQ/NYSE) are open.
- * Used to skip unnecessary API calls when markets are closed,
- * preserving Finnhub API quota.
+ * Determines when US stock markets (NASDAQ/NYSE) are open. The backend uses
+ * this to skip unnecessary API calls when markets are closed (preserving
+ * Finnhub API quota); the frontend composes the exported ET helpers with its
+ * own holiday status, which it fetches from the backend rather than from
+ * the holiday table here (see frontend/src/utils/marketHolidayCache.ts).
+ *
+ * Boundary semantics (audit bug B6, intentionally NOT unified):
+ * `isMarketOpen` includes exactly 16:00 ET (`timeDecimal <= closeDecimal`)
+ * so the backend collects the final candle at market close. The frontend's
+ * `checkMarketOpen` excludes 16:00 (`timeDecimal < close`); it is built on
+ * the ET helpers exported here, not on `isMarketOpen`.
  */
+
+import type { NextTradingDayInfo } from './types';
+
+export type { NextTradingDayInfo } from './types';
 
 // US Market holidays 2024-2026 (NYSE/NASDAQ observed holidays)
 // Source: https://www.nyse.com/markets/hours-calendars
@@ -62,10 +74,14 @@ export const MARKET_OPEN_MINUTE = 30;
 export const MARKET_CLOSE_HOUR = 16;
 export const MARKET_CLOSE_MINUTE = 0;
 
+/** Market open/close as decimal hours (9.5 = 9:30 AM, 16 = 4:00 PM ET). */
+export const MARKET_OPEN_DECIMAL = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60;
+export const MARKET_CLOSE_DECIMAL = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60;
+
 /**
  * Format a date as YYYY-MM-DD string in Eastern Time
  */
-function formatDateInET(date: Date): string {
+export function formatDateInET(date: Date): string {
   const etFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     year: 'numeric',
@@ -85,7 +101,7 @@ function formatDateInET(date: Date): string {
  * Get the day of week (0-6) in Eastern Time
  * 0 = Sunday, 1 = Monday, ..., 6 = Saturday
  */
-function getDayOfWeekInET(date: Date): number {
+export function getDayOfWeekInET(date: Date): number {
   const etFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     weekday: 'short',
@@ -106,14 +122,16 @@ function getDayOfWeekInET(date: Date): number {
 }
 
 /**
- * Get current time components in Eastern Time
+ * Get current time components in Eastern Time.
+ * Uses hourCycle 'h23' (hours 0-23) rather than hour12: false, which can
+ * produce hour "24" at midnight in some browsers.
  */
-function getTimeInET(date: Date): { hour: number; minute: number; timeDecimal: number } {
+export function getTimeInET(date: Date): { hour: number; minute: number; timeDecimal: number } {
   const etFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     hour: 'numeric',
     minute: 'numeric',
-    hour12: false,
+    hourCycle: 'h23',
   });
 
   const parts = etFormatter.formatToParts(date);
@@ -125,6 +143,71 @@ function getTimeInET(date: Date): { hour: number; minute: number; timeDecimal: n
     minute,
     timeDecimal: hour + minute / 60,
   };
+}
+
+/**
+ * Convert a target Eastern Time date/time to a UTC Date.
+ * Handles DST by searching for the UTC instant whose ET representation
+ * matches the requested date and time.
+ */
+export function getTimestampForET(year: number, month: number, day: number, hour: number, minute: number): Date {
+  // Create a date object and format it to see what time it is in UTC
+  const testDate = new Date(Date.UTC(year, month - 1, day, hour, minute));
+
+  // Get the ET representation of this UTC time to calculate offset
+  const etTimeFormatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  });
+
+  // Try different UTC hours to find when ET matches our target
+  // Binary search for the correct UTC time that corresponds to our ET target
+  let utcGuess = testDate.getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  for (let attempts = 0; attempts < 10; attempts++) {
+    const guessDate = new Date(utcGuess);
+    const etParts = etTimeFormatter.formatToParts(guessDate);
+    const etHour = parseInt(etParts.find((p) => p.type === 'hour')?.value ?? '0', 10);
+    const etMinute = parseInt(etParts.find((p) => p.type === 'minute')?.value ?? '0', 10);
+
+    const targetMinutes = hour * 60 + minute;
+    const etMinutes = etHour * 60 + etMinute;
+
+    if (etMinutes === targetMinutes) {
+      // Check if the day matches too
+      const etDayFormatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const dayParts = etDayFormatter.formatToParts(guessDate);
+      const etYear = dayParts.find((p) => p.type === 'year')?.value;
+      const etMonth = dayParts.find((p) => p.type === 'month')?.value;
+      const etDay = dayParts.find((p) => p.type === 'day')?.value;
+
+      if (etYear === String(year) && etMonth === String(month).padStart(2, '0') && etDay === String(day).padStart(2, '0')) {
+        return guessDate;
+      }
+    }
+
+    // Adjust guess
+    const diffMinutes = targetMinutes - etMinutes;
+    utcGuess += diffMinutes * 60 * 1000;
+
+    // Handle day boundaries
+    if (diffMinutes > 720) {
+      utcGuess -= dayMs;
+    } else if (diffMinutes < -720) {
+      utcGuess += dayMs;
+    }
+  }
+
+  // Fallback: return the test date if we couldn't converge
+  return testDate;
 }
 
 /**
@@ -204,7 +287,9 @@ export function isMarketOpen(now: Date = new Date()): boolean {
 
   // Check market hours (9:30 AM - 4:00 PM ET)
   // Note: We include the closing minute (timeDecimal <= closeDecimal) to ensure
-  // we collect the final candle at exactly 4:00 PM ET (market close)
+  // we collect the final candle at exactly 4:00 PM ET (market close).
+  // This differs deliberately from the frontend's checkMarketOpen, which
+  // excludes 16:00 (audit bug B6, out of scope for this refactor).
   const { timeDecimal } = getTimeInET(now);
   const openDecimal = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60; // 9.5
   const closeDecimal = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60; // 16.0
@@ -271,81 +356,9 @@ export function getTradingDayBounds(date: Date = new Date()): { from: Date; to: 
   const month = parts.find((p) => p.type === 'month')?.value;
   const day = parts.find((p) => p.type === 'day')?.value;
 
-  // Create date strings for market open (9:30 AM) and close (4:00 PM) in ET
-  // We construct ISO strings and parse them to get proper UTC timestamps
-  const marketOpenET = `${year}-${month}-${day}T09:30:00`;
-  const marketCloseET = `${year}-${month}-${day}T16:00:00`;
-
-  // Use Intl.DateTimeFormat to convert ET times to UTC
-  // We create dates by parsing the ET datetime and calculating the offset
-  const createUTCFromET = (etDateStr: string): Date => {
-    // Parse the ET date
-    const [datePart, timePart] = etDateStr.split('T');
-    const [y, m, d] = datePart.split('-').map(Number);
-    const [h, min] = timePart.split(':').map(Number);
-
-    // Create a date object and format it to see what time it is in UTC
-    const testDate = new Date(Date.UTC(y, m - 1, d, h, min));
-
-    // Get the ET representation of this UTC time to calculate offset
-    const etTimeFormatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York',
-      hour: 'numeric',
-      minute: 'numeric',
-      hour12: false,
-    });
-
-    // Try different UTC hours to find when ET matches our target
-    // Binary search for the correct UTC time that corresponds to our ET target
-    let utcGuess = testDate.getTime();
-    const dayMs = 24 * 60 * 60 * 1000;
-
-    for (let attempts = 0; attempts < 10; attempts++) {
-      const guessDate = new Date(utcGuess);
-      const etParts = etTimeFormatter.formatToParts(guessDate);
-      const etHour = parseInt(etParts.find((p) => p.type === 'hour')?.value ?? '0', 10);
-      const etMinute = parseInt(etParts.find((p) => p.type === 'minute')?.value ?? '0', 10);
-
-      const targetMinutes = h * 60 + min;
-      const etMinutes = etHour * 60 + etMinute;
-
-      if (etMinutes === targetMinutes) {
-        // Check if the day matches too
-        const etDayFormatter = new Intl.DateTimeFormat('en-US', {
-          timeZone: 'America/New_York',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        });
-        const dayParts = etDayFormatter.formatToParts(guessDate);
-        const etYear = dayParts.find((p) => p.type === 'year')?.value;
-        const etMonth = dayParts.find((p) => p.type === 'month')?.value;
-        const etDay = dayParts.find((p) => p.type === 'day')?.value;
-
-        if (etYear === year && etMonth === month && etDay === day) {
-          return guessDate;
-        }
-      }
-
-      // Adjust guess
-      const diffMinutes = targetMinutes - etMinutes;
-      utcGuess += diffMinutes * 60 * 1000;
-
-      // Handle day boundaries
-      if (diffMinutes > 720) {
-        utcGuess -= dayMs;
-      } else if (diffMinutes < -720) {
-        utcGuess += dayMs;
-      }
-    }
-
-    // Fallback: return the test date if we couldn't converge
-    return testDate;
-  };
-
   return {
-    from: createUTCFromET(marketOpenET),
-    to: createUTCFromET(marketCloseET),
+    from: getTimestampForET(Number(year), Number(month), Number(day), MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE),
+    to: getTimestampForET(Number(year), Number(month), Number(day), MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE),
   };
 }
 
@@ -413,19 +426,6 @@ export function getMarketStatus(now: Date = new Date()): MarketStatus {
     currentTimeET,
     message,
   };
-}
-
-/**
- * Information about the next trading day
- */
-export interface NextTradingDayInfo {
-  date: string; // YYYY-MM-DD format in ET
-  dayOfWeek: string; // e.g., "Monday", "Tuesday"
-  daysUntil: number; // Number of days until next trading day (0 = today, 1 = tomorrow, etc.)
-  isToday: boolean;
-  marketOpenTime: string; // e.g., "09:30 ET"
-  reason?: 'weekend' | 'holiday' | 'closed' | null; // Why market is currently closed
-  holidayName?: string; // Name of the holiday if applicable
 }
 
 /**

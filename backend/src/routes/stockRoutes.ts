@@ -1,6 +1,7 @@
+import { TRACKED_STOCKS, isTrackedStock } from '@aipulse/shared';
+import { isMarketOpen, isTradingDay, getMarketStatus, getTradingDayBounds, getPreviousTradingDayBounds, getNextTradingDay, getHolidayName } from '@aipulse/shared';
 import { Router } from 'express';
 
-import { TRACKED_STOCKS, isTrackedStock } from '../constants';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { getCachedQuote, getAllCachedQuotes } from '../services/cacheLookupService';
 import { cacheService } from '../services/cacheService';
@@ -10,7 +11,7 @@ import { finnhubService } from '../services/finnhubService';
 import { gapDetectionService } from '../services/gapDetectionService';
 import { redisService, type RedisCandle } from '../services/redisService';
 import { logger } from '../utils/logger';
-import { isMarketOpen, isTradingDay, getMarketStatus, getTradingDayBounds, getPreviousTradingDayBounds, getNextTradingDay, getHolidayName } from '../utils/marketHours';
+
 
 import type { HistoryResponse, CandleData, FlushResult } from '../types';
 

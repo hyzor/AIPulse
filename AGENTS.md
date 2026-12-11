@@ -682,7 +682,9 @@ git commit -m "fix: correct milestone logic for progress bar
 | `backend/src/server.ts` | Express setup, WebSocket server, auto-refresh loops |
 | `backend/src/routes/stockRoutes.ts` | HTTP endpoint definitions |
 | `backend/src/services/*.ts` | Business logic, external API calls, caching |
-| `backend/src/constants.ts` | Configuration (stocks, display names) |
+| `packages/shared/src/constants.ts` | Shared configuration (stocks, display names) — single source of truth |
+| `packages/shared/src/types.ts` | Shared wire types (quotes, candles, history, gaps, rate limit) |
+| `packages/shared/src/marketHours.ts` | Shared market-hours logic (holiday table, ET helpers, open checks) |
 | `frontend/src/App.tsx` | Root component, state management |
 | `frontend/src/components/*.tsx` | Presentational components |
 | `frontend/src/hooks/*.ts` | Custom React hooks |
@@ -692,9 +694,10 @@ git commit -m "fix: correct milestone logic for progress bar
 
 ```bash
 # Add new stock
-# 1. Edit backend/src/constants.ts → TRACKED_STOCKS
-# 2. Edit backend/src/constants.ts → STOCK_DISPLAY_NAMES
-# 3. Edit frontend/src/types/index.ts → TRACKED_STOCKS
+# 1. Edit packages/shared/src/constants.ts → TRACKED_STOCKS
+# 2. Edit packages/shared/src/constants.ts → STOCK_DISPLAY_NAMES
+# 3. Frontend-only metadata (categories, exchanges, countries) lives in
+#    frontend/src/types/index.ts — update there if it applies
 # 4. Restart servers
 
 # Add new endpoint

@@ -1,3 +1,5 @@
+import { MARKET_CLOSE_DECIMAL, MARKET_OPEN_DECIMAL, formatDateInET, getDayOfWeekInET, getTimeInET } from '@aipulse/shared';
+
 import { isMarketHoliday } from './marketHolidayCache';
 
 export function formatCurrency(value: number): string {
@@ -103,11 +105,12 @@ export function getFreshnessColor(timestamp: number): string {
 
 
 // Exchange market hours in Eastern Time (ET) - 9:30 AM to 4:00 PM
-// These times are in 24-hour format (9.5 = 9:30 AM, 16 = 4:00 PM)
+// Open/close come from @aipulse/shared (the single source of truth for
+// market hours); both US exchanges share the same hours and timezone.
 // ET is UTC-5 (EST) or UTC-4 (EDT), but we check in ET timezone directly
 const EXCHANGE_HOURS: Record<string, { open: number; close: number; timezone: string }> = {
-  NASDAQ: { open: 9.5, close: 16, timezone: 'America/New_York' }, // 9:30 AM - 4:00 PM ET
-  NYSE: { open: 9.5, close: 16, timezone: 'America/New_York' }, // 9:30 AM - 4:00 PM ET
+  NASDAQ: { open: MARKET_OPEN_DECIMAL, close: MARKET_CLOSE_DECIMAL, timezone: 'America/New_York' }, // 9:30 AM - 4:00 PM ET
+  NYSE: { open: MARKET_OPEN_DECIMAL, close: MARKET_CLOSE_DECIMAL, timezone: 'America/New_York' }, // 9:30 AM - 4:00 PM ET
 };
 
 /**
@@ -178,58 +181,20 @@ export function getExchangeForSymbol(symbol: string): string {
 
 /**
  * Check if a market is currently open
- * Uses proper timezone conversion to check market hours in local exchange time
+ * Uses the shared ET helpers to check market hours in local exchange time.
+ *
+ * Note the close boundary: the market is open up to but NOT including
+ * 4:00 PM ET (`timeDecimal < hours.close`). This differs deliberately from
+ * the backend's `isMarketOpen`, which includes 16:00 so the final candle
+ * is collected (audit bug B6, out of scope). Holiday status comes from the
+ * backend via the holiday cache, not from the shared holiday table.
  */
 export function checkMarketOpen(exchange: string, now: Date = new Date()): boolean {
   const hours = EXCHANGE_HOURS[exchange];
   if (!hours) { return false; }
 
-  // Get current time components in the exchange's timezone using hour12: true
-  // hour12: false can produce "24" as hour value in some browsers, causing NaN issues
-  const timeOptions: Intl.DateTimeFormatOptions = {
-    timeZone: hours.timezone,
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: true,
-  };
-
-  const timeFormatter = new Intl.DateTimeFormat('en-US', timeOptions);
-  const timeParts = timeFormatter.formatToParts(now);
-
-  const hourStr = timeParts.find((p) => p.type === 'hour')?.value || '0';
-  const minuteStr = timeParts.find((p) => p.type === 'minute')?.value || '0';
-  // dayPeriod type is 'dayPeriod' (camelCase) in Intl.DateTimeFormatPartTypesRegistry
-  const dayPeriod = timeParts.find((p) => p.type === 'dayPeriod')?.value || 'AM';
-
-  let hour = parseInt(hourStr);
-  const minute = parseInt(minuteStr);
-
-  // Convert to 24-hour format (handle case variations: PM, pm, P.M., etc.)
-  const dp = dayPeriod.toUpperCase();
-  if ((dp === 'PM' || dp === 'P.M.') && hour !== 12) {
-    hour += 12;
-  } else if ((dp === 'AM' || dp === 'A.M.') && hour === 12) {
-    hour = 0;
-  }
-
-  const timeDecimal = hour + minute / 60;
-
-  // Get day of week (handle both short and long forms)
-  const dayFormatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: hours.timezone,
-    weekday: 'short',
-  });
-  const dayName = dayFormatter.format(now).toLowerCase();
-  const dayMap: Record<string, number> = {
-    mon: 1, monday: 1,
-    tue: 2, tues: 2, tuesday: 2,
-    wed: 3, wednesday: 3,
-    thu: 4, thurs: 4, thursday: 4,
-    fri: 5, friday: 5,
-    sat: 6, saturday: 6,
-    sun: 0, sunday: 0,
-  };
-  const dayOfWeek = dayMap[dayName] ?? dayMap[dayName.substring(0, 3)] ?? 0;
+  const { timeDecimal } = getTimeInET(now);
+  const dayOfWeek = getDayOfWeekInET(now);
 
   // Check if it's a weekday (Mon-Fri) and not a holiday, and within market hours
   const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
@@ -245,36 +210,18 @@ export function checkMarketOpen(exchange: string, now: Date = new Date()): boole
  * not the user's local timezone. This ensures a user in UTC+3 at 00:25 Tuesday
  * still sees Monday's data as "today" while the US is still on Monday evening.
  *
- * @param exchange - The exchange symbol
+ * @param _exchange - The exchange symbol (both US exchanges are ET, so
+ *   the value does not affect the result; kept for API compatibility)
  * @param timestamp - Unix timestamp (in milliseconds or seconds)
  * @returns true if the timestamp is from today in the exchange's timezone
  */
-export function isSameTradingDay(exchange: string, timestamp: number): boolean {
+export function isSameTradingDay(_exchange: string, timestamp: number): boolean {
   const now = new Date();
   const time = new Date(timestamp > 1e10 ? timestamp : timestamp * 1000);
 
-  const hours = EXCHANGE_HOURS[exchange];
-  const timezone = hours?.timezone || 'America/New_York';
-
-  // Compare dates in the exchange's timezone
-  const nowParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-
-  const timeParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(time);
-
-  const getDateStr = (parts: Intl.DateTimeFormatPart[]) =>
-    `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
-
-  return getDateStr(nowParts) === getDateStr(timeParts);
+  // Compare dates in the exchange's timezone (both exchanges are ET, so
+  // the shared ET date formatter is used)
+  return formatDateInET(now) === formatDateInET(time);
 }
 
 /**
@@ -289,50 +236,8 @@ export function isBeforeMarketOpen(exchange: string, now: Date = new Date()): bo
   const hours = EXCHANGE_HOURS[exchange];
   if (!hours) { return false; }
 
-  // Get current time components in the exchange's timezone
-  const timeOptions: Intl.DateTimeFormatOptions = {
-    timeZone: hours.timezone,
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: true,
-  };
-
-  const timeFormatter = new Intl.DateTimeFormat('en-US', timeOptions);
-  const timeParts = timeFormatter.formatToParts(now);
-
-  const hourStr = timeParts.find((p) => p.type === 'hour')?.value || '0';
-  const minuteStr = timeParts.find((p) => p.type === 'minute')?.value || '0';
-  const dayPeriod = timeParts.find((p) => p.type === 'dayPeriod')?.value || 'AM';
-
-  let hour = parseInt(hourStr);
-  const minute = parseInt(minuteStr);
-
-  // Convert to 24-hour format (handle case variations)
-  const dp = dayPeriod.toUpperCase();
-  if ((dp === 'PM' || dp === 'P.M.') && hour !== 12) {
-    hour += 12;
-  } else if ((dp === 'AM' || dp === 'A.M.') && hour === 12) {
-    hour = 0;
-  }
-
-  const timeDecimal = hour + minute / 60;
-
-  // Check if it's a weekday (handle both short and long forms)
-  const dayFormatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: hours.timezone,
-    weekday: 'short',
-  });
-  const dayName = dayFormatter.format(now).toLowerCase();
-  const dayMap: Record<string, number> = {
-    mon: 1, monday: 1,
-    tue: 2, tues: 2, tuesday: 2,
-    wed: 3, wednesday: 3,
-    thu: 4, thurs: 4, thursday: 4,
-    fri: 5, friday: 5,
-    sat: 6, saturday: 6,
-    sun: 0, sunday: 0,
-  };
-  const dayOfWeek = dayMap[dayName] ?? dayMap[dayName.substring(0, 3)] ?? 0;
+  const { timeDecimal } = getTimeInET(now);
+  const dayOfWeek = getDayOfWeekInET(now);
   const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
 
   // Before market open: before 9:30 AM ET on a weekday
@@ -351,50 +256,8 @@ export function isAfterMarketClose(exchange: string, now: Date = new Date()): bo
   const hours = EXCHANGE_HOURS[exchange];
   if (!hours) { return false; }
 
-  // Get current time components in the exchange's timezone
-  const timeOptions: Intl.DateTimeFormatOptions = {
-    timeZone: hours.timezone,
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: true,
-  };
-
-  const timeFormatter = new Intl.DateTimeFormat('en-US', timeOptions);
-  const timeParts = timeFormatter.formatToParts(now);
-
-  const hourStr = timeParts.find((p) => p.type === 'hour')?.value || '0';
-  const minuteStr = timeParts.find((p) => p.type === 'minute')?.value || '0';
-  const dayPeriod = timeParts.find((p) => p.type === 'dayPeriod')?.value || 'AM';
-
-  let hour = parseInt(hourStr);
-  const minute = parseInt(minuteStr);
-
-  // Convert to 24-hour format (handle case variations)
-  const dp = dayPeriod.toUpperCase();
-  if ((dp === 'PM' || dp === 'P.M.') && hour !== 12) {
-    hour += 12;
-  } else if ((dp === 'AM' || dp === 'A.M.') && hour === 12) {
-    hour = 0;
-  }
-
-  const timeDecimal = hour + minute / 60;
-
-  // Check if it's a weekday (handle both short and long forms)
-  const dayFormatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: hours.timezone,
-    weekday: 'short',
-  });
-  const dayName = dayFormatter.format(now).toLowerCase();
-  const dayMap: Record<string, number> = {
-    mon: 1, monday: 1,
-    tue: 2, tues: 2, tuesday: 2,
-    wed: 3, wednesday: 3,
-    thu: 4, thurs: 4, thursday: 4,
-    fri: 5, friday: 5,
-    sat: 6, saturday: 6,
-    sun: 0, sunday: 0,
-  };
-  const dayOfWeek = dayMap[dayName] ?? dayMap[dayName.substring(0, 3)] ?? 0;
+  const { timeDecimal } = getTimeInET(now);
+  const dayOfWeek = getDayOfWeekInET(now);
   const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
 
   // After market close: at or after 4:00 PM ET on a weekday

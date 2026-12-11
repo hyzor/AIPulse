@@ -6,12 +6,13 @@ import { envPath } from './env';
 import { createServer } from 'http';
 import path from 'path';
 
-import cors from 'cors';
 // Now import everything else
+
+import { TRACKED_STOCKS, isTrackedStock } from '@aipulse/shared';
+import cors from 'cors';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 
-import { TRACKED_STOCKS, isTrackedStock } from './constants';
 import { errorHandler } from './middleware/errorHandler';
 import stockRoutes from './routes/stockRoutes';
 import { backgroundCollector, setHistoricalUpdateCallback } from './services/backgroundCollector';

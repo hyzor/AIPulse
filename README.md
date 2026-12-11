@@ -146,11 +146,12 @@ AIPulse/
 │   │   │   ├── redisService.ts       # Redis cache layer
 │   │   │   ├── finnhubService.ts     # API integration
 │   │   │   └── backgroundCollector.ts # Market hours collection
-│   │   ├── types/          # TypeScript types
-│   │   ├── constants.ts    # Stock lists, configuration
+│   │   ├── types/          # Backend-only TypeScript types (shared types live in packages/shared)
 │   │   └── server.ts       # Entry point
 │   ├── package.json
 │   └── tsconfig.json
+├── packages/
+│   └── shared/         # @aipulse/shared: stock constants, shared types, market-hours logic
 ├── frontend/
 │   ├── src/
 │   │   ├── components/     # React components

@@ -1,8 +1,9 @@
-import { TRACKED_STOCKS } from '../constants';
+import { TRACKED_STOCKS } from '@aipulse/shared';
+import { isTradingDay, getTradingDayBounds } from '@aipulse/shared';
+
 import { databaseService } from './databaseService';
 import { redisService } from './redisService';
 import { logger } from '../utils/logger';
-import { isTradingDay, getTradingDayBounds } from '../utils/marketHours';
 
 import type { CollectionGap, GapDetectionResult, GapSummary } from '../types';
 

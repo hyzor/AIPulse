@@ -1,27 +1,22 @@
-export interface StockQuote {
-  symbol: string;
-  currentPrice: number;
-  change: number;
-  changePercent: number;
-  highPrice: number;
-  lowPrice: number;
-  openPrice: number;
-  previousClose: number;
-  volume: number;
-  timestamp: number;
-  isCached?: boolean; // True if data came from cache due to rate limiting
-  isMarketClosed?: boolean; // True if market is closed and we're serving last known data
-}
+/**
+ * Backend types.
+ *
+ * Types shared with the frontend (wire shapes) live in @aipulse/shared and
+ * are re-exported here so existing `from '../types'` imports keep working.
+ * Only backend-only types are defined in this file.
+ */
 
-export interface StockProfile {
-  symbol: string;
-  name: string;
-  industry: string;
-  sector: string;
-  marketCap: number;
-  website: string;
-  logo: string;
-}
+export type {
+  StockQuote,
+  StockProfile,
+  WebSocketMessage,
+  HistoryResponse,
+  CandleData,
+  EarningsEvent,
+  CollectionGap,
+  GapDetectionResult,
+  GapSummary,
+} from '@aipulse/shared';
 
 export interface FinnhubQuote {
   c: number; // Current price
@@ -44,15 +39,6 @@ export interface FinnhubProfile {
   logo: string;
 }
 
-export interface WebSocketMessage {
-  type: 'quote' | 'error' | 'connected' | 'historicalUpdate';
-  data?: StockQuote;
-  symbol?: string;
-  error?: string;
-  message?: string;
-  timestamp?: number;
-}
-
 // Historical candle data (OHLCV)
 export interface StockCandle {
   time: Date;
@@ -63,27 +49,6 @@ export interface StockCandle {
   close: number;
   volume: number;
   source?: string;
-}
-
-// API response for historical data
-export interface HistoryResponse {
-  symbol: string;
-  resolution: '1m' | '5m' | '10m' | '30m' | '1h' | '4h' | '1d';
-  from: string;
-  to: string;
-  candles: CandleData[];
-  cached: boolean;
-  partial: boolean;
-}
-
-// Individual candle data point (for JSON serialization)
-export interface CandleData {
-  t: number; // Unix timestamp
-  o: number; // Open
-  h: number; // High
-  l: number; // Low
-  c: number; // Close
-  v: number; // Volume
 }
 
 // System health status
@@ -116,17 +81,6 @@ export interface FlushResult {
   message: string;
 }
 
-// Earnings calendar event
-export interface EarningsEvent {
-  symbol: string;
-  date: string; // YYYY-MM-DD
-  epsEstimate: number | null;
-  epsActual: number | null;
-  revenueEstimate: number | null;
-  revenueActual: number | null;
-  hour: 'bmo' | 'amc' | null; // Before Market Open / After Market Close
-}
-
 // Raw Finnhub earnings calendar response
 export interface FinnhubEarningsCalendar {
   symbol: string;
@@ -150,34 +104,4 @@ export interface FinnhubTrade {
 export interface FinnhubTradeMessage {
   type: 'trade' | 'ping';
   data?: FinnhubTrade[];
-}
-
-// Collection gap detection
-export interface CollectionGap {
-  start: number; // Raw timestamp: last candle before gap
-  end: number; // Raw timestamp: first candle after gap
-  durationMinutes: number; // Raw duration (may span overnight/weekend)
-  tradingStart: number; // First market open within the gap period
-  tradingEnd: number; // Last market-related time within the gap (data point or market close)
-  tradingDurationMinutes: number; // Actual missing trading minutes
-}
-
-export interface GapDetectionResult {
-  symbol: string;
-  rangeFrom: number;
-  rangeTo: number;
-  totalExpectedMinutes: number;
-  actualDataPoints: number;
-  coveragePercent: number;
-  gaps: CollectionGap[];
-  hasSignificantGaps: boolean;
-}
-
-export interface GapSummary {
-  totalSymbols: number;
-  symbolsWithGaps: number;
-  totalGaps: number;
-  largestGapMinutes: number;
-  averageCoveragePercent: number;
-  worstSymbols: string[];
 }

@@ -52,7 +52,7 @@ export default [
   // TYPESCRIPT FILES (type-aware)
   // ==========================================
   {
-    files: ['backend/**/*.ts', 'frontend/**/*.ts', 'frontend/**/*.tsx'],
+    files: ['backend/**/*.ts', 'frontend/**/*.ts', 'frontend/**/*.tsx', 'packages/**/*.ts'],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {

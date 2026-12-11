@@ -18,7 +18,6 @@ COPY frontend/src ./frontend/src
 COPY frontend/index.html ./frontend/
 COPY frontend/tsconfig*.json ./frontend/
 COPY frontend/vite.config.ts ./frontend/
-COPY frontend/tailwind.config.js ./frontend/
 COPY frontend/postcss.config.js ./frontend/
 
 # Build frontend (outputs to frontend/dist)

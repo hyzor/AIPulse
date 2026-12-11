@@ -21,6 +21,9 @@ RUN npm ci
 
 # Copy frontend source code
 COPY frontend/src ./frontend/src
+# Static assets (favicon.svg) — Vite copies public/ verbatim into dist/;
+# without this the deployed site has no favicon (SPA fallback serves HTML)
+COPY frontend/public ./frontend/public
 # Shared package source is bundled into the frontend by Vite
 COPY packages/shared/src ./packages/shared/src
 COPY frontend/index.html ./frontend/

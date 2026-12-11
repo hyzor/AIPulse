@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
 
+import { logger } from '../utils/logger';
 import { isMarketOpen } from '../utils/marketHours';
 
 export interface StockCandle {
@@ -49,7 +50,7 @@ class DatabaseService {
     });
 
     this.pool.on('error', (err) => {
-      console.error('[Database] Unexpected error on idle client', err);
+      logger.error('[Database] Unexpected error on idle client', err);
       this.isConnected = false;
     });
   }
@@ -61,10 +62,10 @@ class DatabaseService {
       client.release();
 
       this.isConnected = true;
-      console.log('[Database] Connected to TimescaleDB');
+      logger.info('[Database] Connected to TimescaleDB');
       return true;
     } catch (error) {
-      console.error('[Database] Connection failed:', error);
+      logger.error('[Database] Connection failed:', error);
       this.isConnected = false;
       return false;
     }
@@ -73,7 +74,7 @@ class DatabaseService {
   async disconnect(): Promise<void> {
     await this.pool.end();
     this.isConnected = false;
-    console.log('[Database] Disconnected from TimescaleDB');
+    logger.info('[Database] Disconnected from TimescaleDB');
   }
 
   getConnectionStatus(): boolean {
@@ -94,7 +95,7 @@ class DatabaseService {
     const dedupedCandles = Array.from(uniqueCandles.values());
 
     if (dedupedCandles.length !== candles.length) {
-      console.log(`[Database] Deduplicated ${candles.length - dedupedCandles.length} duplicate candles (${dedupedCandles.length} unique)`);
+      logger.info(`[Database] Deduplicated ${candles.length - dedupedCandles.length} duplicate candles (${dedupedCandles.length} unique)`);
     }
 
     const values: (string | number | Date)[] = [];
@@ -131,7 +132,7 @@ class DatabaseService {
       const result = await this.pool.query(query, values);
       return result.rowCount || 0;
     } catch (error) {
-      console.error('[Database] Error inserting candles:', error);
+      logger.error('[Database] Error inserting candles:', error);
       throw error;
     }
   }
@@ -162,7 +163,7 @@ class DatabaseService {
         source: row.source,
       }));
     } catch (error) {
-      console.error('[Database] Error fetching candles:', error);
+      logger.error('[Database] Error fetching candles:', error);
       throw error;
     }
   }
@@ -213,7 +214,7 @@ class DatabaseService {
           source: row.source,
         }));
       } catch (error) {
-        console.error(`[Database] Error fetching ${resolution} candles:`, error);
+        logger.error(`[Database] Error fetching ${resolution} candles:`, error);
         throw error;
       }
     }
@@ -245,7 +246,7 @@ class DatabaseService {
         source: row.source,
       }));
     } catch (error) {
-      console.error('[Database] Error fetching candles:', error);
+      logger.error('[Database] Error fetching candles:', error);
       throw error;
     }
   }
@@ -302,7 +303,7 @@ class DatabaseService {
           lastCandle.high = Math.max(lastCandle.high, latestQuote.currentPrice);
           lastCandle.low = Math.min(lastCandle.low, latestQuote.currentPrice);
           lastCandle.source = 'realtime';
-          console.log(`[Database] Smooth 1D query for ${symbol}: Updated last candle to ${latestQuote.currentPrice} (same hour)`);
+          logger.info(`[Database] Smooth 1D query for ${symbol}: Updated last candle to ${latestQuote.currentPrice} (same hour)`);
         } else if (quoteTime > lastCandleTime) {
           // Different hour and quote is newer: add as new point
           // Check if market is closed - if so, use market close hour
@@ -339,13 +340,13 @@ class DatabaseService {
             source: 'realtime',
           });
 
-          console.log(`[Database] Smooth 1D query for ${symbol}: ${candles.length} candles (added new point at ${latestQuote.currentPrice})`);
+          logger.info(`[Database] Smooth 1D query for ${symbol}: ${candles.length} candles (added new point at ${latestQuote.currentPrice})`);
         }
       }
 
       return candles;
     } catch (error) {
-      console.error('[Database] Error fetching smooth candles:', error);
+      logger.error('[Database] Error fetching smooth candles:', error);
       // Fall back to regular 1h query on error
       return this.getCandles(symbol, from, to, '1h');
     }
@@ -379,7 +380,7 @@ class DatabaseService {
         source: row.source,
       };
     } catch (error) {
-      console.error('[Database] Error fetching latest quote:', error);
+      logger.error('[Database] Error fetching latest quote:', error);
       throw error;
     }
   }
@@ -419,7 +420,7 @@ class DatabaseService {
         quote.source,
       ]);
     } catch (error) {
-      console.error('[Database] Error updating latest quote:', error);
+      logger.error('[Database] Error updating latest quote:', error);
       throw error;
     }
   }
@@ -443,7 +444,7 @@ class DatabaseService {
         newest: result.rows[0].newest,
       };
     } catch (error) {
-      console.error('[Database] Error fetching data range:', error);
+      logger.error('[Database] Error fetching data range:', error);
       throw error;
     }
   }
@@ -462,7 +463,7 @@ class DatabaseService {
       const result = await this.pool.query(query, [symbol, from, to]);
       return result.rows[0].has_data;
     } catch (error) {
-      console.error('[Database] Error checking data range:', error);
+      logger.error('[Database] Error checking data range:', error);
       throw error;
     }
   }
@@ -479,7 +480,7 @@ class DatabaseService {
       const result = await this.pool.query(query, [symbol, from, to]);
       return parseInt(result.rows[0].count, 10);
     } catch (error) {
-      console.error('[Database] Error counting candles:', error);
+      logger.error('[Database] Error counting candles:', error);
       throw error;
     }
   }
@@ -492,7 +493,7 @@ class DatabaseService {
       const result = await this.pool.query(query, [key]);
       return result.rows.length > 0 ? result.rows[0].value : null;
     } catch (error) {
-      console.error('[Database] Error fetching system state:', error);
+      logger.error('[Database] Error fetching system state:', error);
       return null;
     }
   }
@@ -510,7 +511,7 @@ class DatabaseService {
     try {
       await this.pool.query(query, [key, value]);
     } catch (error) {
-      console.error('[Database] Error setting system state:', error);
+      logger.error('[Database] Error setting system state:', error);
     }
   }
 
@@ -567,7 +568,7 @@ class DatabaseService {
         symbols1d: symbols1d.rows.map((r) => r.symbol),
       };
     } catch (error) {
-      console.error('[Database] Error fetching stats:', error);
+      logger.error('[Database] Error fetching stats:', error);
       return {
         total1mCandles: 0,
         total1hCandles: 0,

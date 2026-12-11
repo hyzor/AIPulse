@@ -21,19 +21,15 @@ import { databaseService } from './services/databaseService';
 import { finnhubService } from './services/finnhubService';
 import { finnhubWebSocketService } from './services/finnhubWebSocketService';
 import { redisService } from './services/redisService';
-
+import { logger } from './utils/logger';
 
 import type { WebSocketMessage, StockQuote, HealthStatus } from './types';
 import type WebSocket from 'ws';
 
-// Debug: Log environment status (mask API key for security)
-const apiKey = process.env.FINNHUB_API_KEY;
-console.log('[Config] Environment loaded from:', envPath);
-console.log('[Config] FINNHUB_API_KEY present:', apiKey ? 'Yes' : 'No');
-console.log('[Config] FINNHUB_API_KEY length:', apiKey ? apiKey.length : 0);
-if (apiKey) {
-  console.log('[Config] FINNHUB_API_KEY preview:', `${apiKey.substring(0, 4)}...${apiKey.substring(apiKey.length - 4)}`);
-}
+// Log which env file was loaded. Never log the Finnhub API key itself, its
+// length, or any part of it; the startup banner below reports only whether
+// the key is configured.
+logger.info('[Config] Environment loaded from:', envPath);
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -43,7 +39,7 @@ const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
 // Default: 300s (5min) for production
 // For development: 60s (1min) or 30s for frequent redeploys
 const STALE_DATA_THRESHOLD = parseInt(process.env.STALE_DATA_THRESHOLD_SECONDS || '300', 10);
-console.log(`[Config] Stale data threshold: ${STALE_DATA_THRESHOLD}s`);
+logger.info(`[Config] Stale data threshold: ${STALE_DATA_THRESHOLD}s`);
 
 // Middleware
 app.use(cors({
@@ -124,7 +120,7 @@ app.post('/api/stocks/:symbol/refresh', async (req, res) => {
     });
   }
 
-  console.log(`[API] Manual refresh requested for ${upperSymbol}`);
+  logger.info(`[API] Manual refresh requested for ${upperSymbol}`);
 
   const rateLimitStatus = finnhubService.getRateLimitStatus();
 
@@ -185,7 +181,7 @@ app.post('/api/stocks/:symbol/refresh', async (req, res) => {
       error: `No data available for ${upperSymbol}`,
     });
   } catch (error) {
-    console.error(`[API] Refresh failed for ${upperSymbol}:`, error);
+    logger.error(`[API] Refresh failed for ${upperSymbol}:`, error);
     return res.status(500).json({
       success: false,
       error: 'Failed to fetch live data',
@@ -195,7 +191,7 @@ app.post('/api/stocks/:symbol/refresh', async (req, res) => {
 
 // Serve static frontend files (production build)
 const staticPath = path.resolve(process.cwd(), 'frontend/dist');
-console.log('[Server] Serving static files from:', staticPath);
+logger.info('[Server] Serving static files from:', staticPath);
 app.use(express.static(staticPath));
 
 // Catch-all: serve index.html for any non-API route (client-side routing)
@@ -257,7 +253,7 @@ export { broadcastHistoricalUpdate };
 
 // WebSocket connection handler
 wss.on('connection', (ws) => {
-  console.log('[WebSocket] New client connected');
+  logger.info('[WebSocket] New client connected');
 
   const subscribedSymbols = new Set<string>();
   clients.set(ws, subscribedSymbols);
@@ -289,7 +285,7 @@ wss.on('connection', (ws) => {
       if (data.action === 'subscribe' && data.symbol) {
         const symbol = data.symbol.toUpperCase();
         subscribedSymbols.add(symbol);
-        console.log(`[WebSocket] Client subscribed to ${symbol}`);
+        logger.info(`[WebSocket] Client subscribed to ${symbol}`);
 
         // Serve from cache ONLY - no API calls on subscribe
         // Background collector keeps cache updated
@@ -326,13 +322,13 @@ wss.on('connection', (ws) => {
       if (data.action === 'unsubscribe' && data.symbol) {
         const symbol = data.symbol.toUpperCase();
         subscribedSymbols.delete(symbol);
-        console.log(`[WebSocket] Client unsubscribed from ${symbol}`);
+        logger.info(`[WebSocket] Client unsubscribed from ${symbol}`);
       }
 
       // Manual refresh request - fetches fresh data if API capacity available
       if (data.action === 'refresh' && data.symbol) {
         const symbol = data.symbol.toUpperCase();
-        console.log(`[WebSocket] Manual refresh requested for ${symbol}`);
+        logger.info(`[WebSocket] Manual refresh requested for ${symbol}`);
 
         const rateLimitStatus = finnhubService.getRateLimitStatus();
 
@@ -400,19 +396,19 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    console.log('[WebSocket] Client disconnected');
+    logger.info('[WebSocket] Client disconnected');
     clients.delete(ws);
   });
 
   ws.on('error', (error) => {
-    console.error('[WebSocket] Error:', error);
+    logger.error('[WebSocket] Error:', error);
   });
 });
 
 // Background Data Collection
 // Runs independently of WebSocket clients
 // Maximizes API usage for historical data building
-console.log('[Server] Initializing background data collection service...');
+logger.info('[Server] Initializing background data collection service...');
 
 // Broadcast persisted latest-quote updates to WebSocket clients.
 // Hooked into updateLatestQuote (rather than updatePrice) so the broadcast is
@@ -455,45 +451,45 @@ candleBufferService.updateLatestQuote = async (
 
 // Graceful shutdown handler
 async function gracefulShutdown(signal: string): Promise<void> {
-  console.log(`\n[Shutdown] Received ${signal}. Starting graceful shutdown...`);
+  logger.info(`\n[Shutdown] Received ${signal}. Starting graceful shutdown...`);
 
   // Stop Finnhub WebSocket feed first - no new trades after this point
   finnhubWebSocketService.stop();
 
   // Stop candle buffer timers
-  console.log('[Shutdown] Stopping candle buffer timers...');
+  logger.info('[Shutdown] Stopping candle buffer timers...');
   candleBufferService.stop();
 
   // Flush L1 cache to Redis
-  console.log('[Shutdown] Flushing L1 cache to Redis...');
+  logger.info('[Shutdown] Flushing L1 cache to Redis...');
   await candleBufferService.flushL1ToRedis();
 
   // Flush Redis to TimescaleDB
-  console.log('[Shutdown] Flushing Redis to TimescaleDB...');
+  logger.info('[Shutdown] Flushing Redis to TimescaleDB...');
   await candleBufferService.flushRedisToDatabase();
 
   // Close WebSocket server
-  console.log('[Shutdown] Closing WebSocket server...');
+  logger.info('[Shutdown] Closing WebSocket server...');
   wss.clients.forEach((ws) => {
     ws.terminate();
   });
   wss.close();
 
   // Close HTTP server
-  console.log('[Shutdown] Closing HTTP server...');
+  logger.info('[Shutdown] Closing HTTP server...');
   server.close(() => {
-    console.log('[Shutdown] HTTP server closed');
+    logger.info('[Shutdown] HTTP server closed');
   });
 
   // Disconnect from Redis
-  console.log('[Shutdown] Disconnecting from Redis...');
+  logger.info('[Shutdown] Disconnecting from Redis...');
   await redisService.disconnect();
 
   // Disconnect from TimescaleDB
-  console.log('[Shutdown] Disconnecting from TimescaleDB...');
+  logger.info('[Shutdown] Disconnecting from TimescaleDB...');
   await databaseService.disconnect();
 
-  console.log('[Shutdown] All connections closed. Exiting.');
+  logger.info('[Shutdown] All connections closed. Exiting.');
   process.exit(0);
 }
 
@@ -503,36 +499,36 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 // Handle uncaught errors
 process.on('uncaughtException', (error) => {
-  console.error('[Fatal] Uncaught exception:', error);
+  logger.error('[Fatal] Uncaught exception:', error);
   gracefulShutdown('uncaughtException');
 });
 
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('[Fatal] Unhandled rejection at:', promise, 'reason:', reason);
+  logger.error('[Fatal] Unhandled rejection at:', promise, 'reason:', reason);
 });
 
 // Initialize services and start server
 async function initializeServer(): Promise<void> {
-  console.log('[Init] Connecting to TimescaleDB...');
+  logger.info('[Init] Connecting to TimescaleDB...');
   const dbConnected = await databaseService.connect();
   if (!dbConnected) {
-    console.error('[Init] Failed to connect to TimescaleDB. Continuing without persistent storage...');
+    logger.error('[Init] Failed to connect to TimescaleDB. Continuing without persistent storage...');
   }
 
-  console.log('[Init] Connecting to Redis...');
+  logger.info('[Init] Connecting to Redis...');
   const redisConnected = await redisService.connect();
   if (!redisConnected) {
-    console.error('[Init] Failed to connect to Redis. Continuing without L2 cache...');
+    logger.error('[Init] Failed to connect to Redis. Continuing without L2 cache...');
   }
 
   // Recovery: Check for orphaned data in Redis
   if (dbConnected && redisConnected) {
-    console.log('[Init] Checking for orphaned data to recover...');
+    logger.info('[Init] Checking for orphaned data to recover...');
     const recovered = await candleBufferService.recoverFromRestart();
     if (recovered > 0) {
-      console.log(`[Init] Recovered ${recovered} candles from previous session`);
+      logger.info(`[Init] Recovered ${recovered} candles from previous session`);
     } else {
-      console.log('[Init] No orphaned data found');
+      logger.info('[Init] No orphaned data found');
     }
   }
 
@@ -556,12 +552,12 @@ async function initializeServer(): Promise<void> {
     broadcastHistoricalUpdate(symbol);
   });
   finnhubWebSocketService.start().catch((error) => {
-    console.error('[FinnhubWS] Failed to start:', error);
+    logger.error('[FinnhubWS] Failed to start:', error);
   });
 
   // Start HTTP server
   server.listen(PORT, () => {
-    console.log(`
+    logger.info(`
 ╔════════════════════════════════════════════════════════════╗
 ║                    AIPulse Server                          ║
 ║         AI Stock Monitoring API with Background Collection ║
@@ -594,25 +590,25 @@ async function initializeServer(): Promise<void> {
     `);
 
     if (!finnhubService.isConfigured()) {
-      console.warn('\n⚠️  WARNING: FINNHUB_API_KEY not configured!');
-      console.warn('   Set your API key in backend/.env file');
-      console.warn('   Get a free API key at: https://finnhub.io\n');
+      logger.warn('\n⚠️  WARNING: FINNHUB_API_KEY not configured!');
+      logger.warn('   Set your API key in backend/.env file');
+      logger.warn('   Get a free API key at: https://finnhub.io\n');
     } else {
-      console.log('\n✅ Finnhub API configured');
-      console.log(`   Rate limit: ${finnhubService.getRateLimitStatus().callsRemaining}/${finnhubService.getRateLimitConfig().maxCallsPerMinute} calls available`);
-      console.log('   Three-tier cache: L1 (memory) → L2 (Redis AOF) → L3 (TimescaleDB)\n');
+      logger.info('\n✅ Finnhub API configured');
+      logger.info(`   Rate limit: ${finnhubService.getRateLimitStatus().callsRemaining}/${finnhubService.getRateLimitConfig().maxCallsPerMinute} calls available`);
+      logger.info('   Three-tier cache: L1 (memory) → L2 (Redis AOF) → L3 (TimescaleDB)\n');
 
       // Startup cache warm-up for development (fetch fresh data immediately)
       if (process.env.WARM_CACHE_ON_STARTUP === 'true') {
-        console.log('[Startup] Warming cache with fresh data...');
+        logger.info('[Startup] Warming cache with fresh data...');
         // Wait a moment for any existing connections to stabilize
         setTimeout(async () => {
           const rateStatus = finnhubService.getRateLimitStatus();
           if (rateStatus.callsRemaining >= TRACKED_STOCKS.length) {
             const quotes = await finnhubService.getQuotes([...TRACKED_STOCKS], { batchSize: 6, delayMs: 500 });
-            console.log(`[Startup] Cache warmed with ${quotes.length} fresh quotes`);
+            logger.info(`[Startup] Cache warmed with ${quotes.length} fresh quotes`);
           } else {
-            console.log(`[Startup] Skipping warm-up - rate limit too low (${rateStatus.callsRemaining} remaining)`);
+            logger.info(`[Startup] Skipping warm-up - rate limit too low (${rateStatus.callsRemaining} remaining)`);
           }
         }, 2000);
       }
@@ -622,7 +618,7 @@ async function initializeServer(): Promise<void> {
 
 // Start the server
 initializeServer().catch((error) => {
-  console.error('[Fatal] Failed to initialize server:', error);
+  logger.error('[Fatal] Failed to initialize server:', error);
   process.exit(1);
 });
 

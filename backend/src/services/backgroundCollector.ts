@@ -2,6 +2,7 @@ import { TRACKED_STOCKS } from '../constants';
 import { candleBufferService } from './candleBufferService';
 import { finnhubService } from './finnhubService';
 import { finnhubWebSocketService } from './finnhubWebSocketService';
+import { logger } from '../utils/logger';
 import { isMarketOpen, getMarketStatus, isMarketClosingSoon, isMarketOpeningSoon } from '../utils/marketHours';
 
 // Callback for notifying when historical data is updated
@@ -56,7 +57,7 @@ class BackgroundCollector {
     this.batchSize = parseInt(process.env.BG_COLLECTION_BATCH_SIZE || '6', 10);
     this.batchDelayMs = parseInt(process.env.BG_COLLECTION_BATCH_DELAY_MS || '1000', 10);
 
-    console.log(`[BackgroundCollector] Config: interval=${this.collectionInterval}ms, batchSize=${this.batchSize}, delay=${this.batchDelayMs}ms`);
+    logger.info(`[BackgroundCollector] Config: interval=${this.collectionInterval}ms, batchSize=${this.batchSize}, delay=${this.batchDelayMs}ms`);
   }
 
   /**
@@ -64,22 +65,22 @@ class BackgroundCollector {
    */
   start(): void {
     if (this.isRunning) {
-      console.log('[BackgroundCollector] Already running');
+      logger.info('[BackgroundCollector] Already running');
       return;
     }
 
     this.isRunning = true;
-    console.log('[BackgroundCollector] Starting background data collection...');
+    logger.info('[BackgroundCollector] Starting background data collection...');
 
     // Immediate first collection if market is open
     if (isMarketOpen()) {
-      console.log('[BackgroundCollector] Market open - starting immediate collection');
+      logger.info('[BackgroundCollector] Market open - starting immediate collection');
       this.collectAll().catch((err) => {
-        console.error('[BackgroundCollector] Initial collection failed:', err);
+        logger.error('[BackgroundCollector] Initial collection failed:', err);
       });
     } else {
       const status = getMarketStatus();
-      console.log(`[BackgroundCollector] Market closed (${status.message}) - will resume at market open`);
+      logger.info(`[BackgroundCollector] Market closed (${status.message}) - will resume at market open`);
     }
 
     // Set up the collection interval
@@ -87,7 +88,7 @@ class BackgroundCollector {
       this.tick();
     }, this.collectionInterval);
 
-    console.log(`[BackgroundCollector] Collection loop started (interval: ${this.collectionInterval}ms)`);
+    logger.info(`[BackgroundCollector] Collection loop started (interval: ${this.collectionInterval}ms)`);
   }
 
   /**
@@ -99,7 +100,7 @@ class BackgroundCollector {
       this.timer = null;
     }
     this.isRunning = false;
-    console.log('[BackgroundCollector] Stopped');
+    logger.info('[BackgroundCollector] Stopped');
   }
 
   /**
@@ -122,24 +123,24 @@ class BackgroundCollector {
   private async tick(): Promise<void> {
     // Check if market is about to open (within 1 minute) - trigger immediate collection
     if (isMarketOpeningSoon(1)) {
-      console.log('[BackgroundCollector] Market opening soon - triggering opening bell collection');
+      logger.info('[BackgroundCollector] Market opening soon - triggering opening bell collection');
       try {
         await this.collectAll();
         return; // Skip normal collection after opening fetch
       } catch (error) {
-        console.error('[BackgroundCollector] Opening collection failed:', error);
+        logger.error('[BackgroundCollector] Opening collection failed:', error);
         this.stats.errors++;
       }
     }
 
     // Check if market is about to close (within 1 minute) - do final fetch
     if (isMarketClosingSoon(1)) {
-      console.log('[BackgroundCollector] Market closing soon - triggering final collection');
+      logger.info('[BackgroundCollector] Market closing soon - triggering final collection');
       try {
         await this.collectAll();
         return; // Skip normal collection after final fetch
       } catch (error) {
-        console.error('[BackgroundCollector] Final collection failed:', error);
+        logger.error('[BackgroundCollector] Final collection failed:', error);
         this.stats.errors++;
       }
     }
@@ -161,7 +162,7 @@ class BackgroundCollector {
     try {
       await this.collectAll();
     } catch (error) {
-      console.error('[BackgroundCollector] Collection failed:', error);
+      logger.error('[BackgroundCollector] Collection failed:', error);
       this.stats.errors++;
     }
   }
@@ -183,11 +184,11 @@ class BackgroundCollector {
     // Need at least TRACKED_STOCKS.length calls + small buffer
     const minRequired = TRACKED_STOCKS.length + 5;
     if (rateLimitStatus.callsRemaining < minRequired) {
-      console.log(`[BackgroundCollector] Insufficient API capacity (${rateLimitStatus.callsRemaining}/${minRequired}), skipping collection`);
+      logger.info(`[BackgroundCollector] Insufficient API capacity (${rateLimitStatus.callsRemaining}/${minRequired}), skipping collection`);
       return 0;
     }
 
-    console.log(`[BackgroundCollector] Collecting ${TRACKED_STOCKS.length} symbols (${rateLimitStatus.callsRemaining} API calls available)`);
+    logger.info(`[BackgroundCollector] Collecting ${TRACKED_STOCKS.length} symbols (${rateLimitStatus.callsRemaining} API calls available)`);
 
     const symbols = [...TRACKED_STOCKS];
     let totalCollected = 0;
@@ -200,7 +201,7 @@ class BackgroundCollector {
       // Check rate limit before each batch
       const currentStatus = finnhubService.getRateLimitStatus();
       if (currentStatus.callsRemaining < batch.length) {
-        console.log(`[BackgroundCollector] Rate limit low, stopping after ${totalCollected} symbols`);
+        logger.info(`[BackgroundCollector] Rate limit low, stopping after ${totalCollected} symbols`);
         break;
       }
 
@@ -254,7 +255,7 @@ class BackgroundCollector {
           await this.sleep(this.batchDelayMs);
         }
       } catch (error) {
-        console.error('[BackgroundCollector] Batch failed:', error);
+        logger.error('[BackgroundCollector] Batch failed:', error);
         this.stats.errors++;
       }
     }
@@ -264,7 +265,7 @@ class BackgroundCollector {
     this.stats.totalCandlesCreated += totalCandles;
     this.stats.lastCollectionCount = totalCollected;
 
-    console.log(`[BackgroundCollector] Complete: ${totalCollected}/${TRACKED_STOCKS.length} symbols, ${totalCandles} candles created`);
+    logger.info(`[BackgroundCollector] Complete: ${totalCollected}/${TRACKED_STOCKS.length} symbols, ${totalCandles} candles created`);
 
     return totalCollected;
   }
@@ -284,7 +285,7 @@ class BackgroundCollector {
     }
 
     // Not enough API capacity - serve from cache
-    console.log('[BackgroundCollector] Force collect: insufficient API capacity, serving from cache');
+    logger.info('[BackgroundCollector] Force collect: insufficient API capacity, serving from cache');
     return { collected: 0, fromCache: symbols.length };
   }
 

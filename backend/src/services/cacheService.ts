@@ -1,5 +1,7 @@
 import NodeCache from 'node-cache';
 
+import { logger } from '../utils/logger';
+
 class CacheService {
   private cache: NodeCache;
 
@@ -12,7 +14,7 @@ class CacheService {
 
     // Listen for cache events
     this.cache.on('expired', (key) => {
-      console.log(`[Cache] Key expired: ${key}`);
+      logger.info(`[Cache] Key expired: ${key}`);
     });
   }
 
@@ -30,7 +32,7 @@ class CacheService {
 
   flush(): void {
     this.cache.flushAll();
-    console.log('[Cache] Flushed all entries');
+    logger.info('[Cache] Flushed all entries');
   }
 
   getStats(): NodeCache.Stats {

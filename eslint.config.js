@@ -104,7 +104,7 @@ export default [
       '@typescript-eslint/no-unnecessary-condition': 'off',
 
       // Best practices
-      'no-console': ['warn', { allow: ['warn', 'error', 'info', 'log'] }],
+      'no-console': 'error',
       'no-debugger': 'error',
       'no-alert': 'warn',
       'no-var': 'error',
@@ -173,6 +173,19 @@ export default [
           alwaysTryTypes: true,
         },
       },
+    },
+  },
+
+  // ==========================================
+  // LOGGER MODULES (the one place raw console is allowed)
+  // ==========================================
+  // All logging goes through backend/src/utils/logger.ts and
+  // frontend/src/utils/logger.ts. `no-console` is an error everywhere else,
+  // so a stray console.* call fails lint.
+  {
+    files: ['backend/src/utils/logger.ts', 'frontend/src/utils/logger.ts'],
+    rules: {
+      'no-console': 'off',
     },
   },
 

@@ -5,6 +5,7 @@ import { stockService } from '../services/stockService';
 import { TRACKED_STOCKS, STOCK_COUNTRIES, type GapSummary } from '../types';
 import { FlagIcon } from './FlagIcon';
 import { Tooltip } from './Tooltip';
+import { logger } from '../utils/logger';
 
 interface DataStats {
   total1mCandles: number;
@@ -42,7 +43,7 @@ export function DataCollectionStatus() {
         setGapSummary(summary);
       } catch (_err) {
         // Silently fail - gap detection is supplemental
-        console.log('[DataCollection] Gap summary unavailable');
+        logger.info('[DataCollection] Gap summary unavailable');
       }
     };
 

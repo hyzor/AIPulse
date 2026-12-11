@@ -242,7 +242,7 @@ async getQuote(symbol: string): Promise<StockQuote | null> {
       return cacheService.get(cacheKey) || null;
     }
     // Other errors? Log and return null
-    console.error(`[Finnhub] Error: ${error}`);
+    logger.error(`[Finnhub] Error: ${error}`);
     return null;
   }
 }
@@ -474,7 +474,11 @@ async getHistory(symbol: string): Promise<StockHistory>
 
 ```bash
 # Enable verbose logging
-# In server.ts, set: console.log('[Debug]', variable)
+# Set LOG_LEVEL=debug (backend) or VITE_LOG_LEVEL=debug (frontend)
+# Both use the shared logger: backend/src/utils/logger.ts and
+# frontend/src/utils/logger.ts. Never log API keys, tokens or secrets,
+# and never use raw console.* outside the logger modules
+# (`no-console` is an ESLint error everywhere else).
 
 # Check rate limit status
 curl http://localhost:3001/api/rate-limit
@@ -491,8 +495,8 @@ curl -X POST http://localhost:3001/api/cache/clear
 ```typescript
 // Add to component for debugging
 useEffect(() => {
-  console.log('[Debug] Component mounted', props);
-  return () => console.log('[Debug] Component unmounted');
+  logger.debug('[Debug] Component mounted', props);
+  return () => logger.debug('[Debug] Component unmounted');
 }, []);
 
 // Check WebSocket connection
@@ -608,7 +612,7 @@ useEffect(() => {
 #### Commonly Relaxed Rules (Already Configured)
 
 - `@typescript-eslint/no-explicit-any` - Set to 'off' (use `unknown` instead)
-- `no-console` - Allow console.log/warn/error (needed for backend logging)
+- `no-console` - Raw `console.*` is an error everywhere except the two logger modules (`backend/src/utils/logger.ts`, `frontend/src/utils/logger.ts`); all logging goes through `logger`
 - `@typescript-eslint/no-unused-vars` - Warnings only for unused catch blocks
 
 ### Pre-Commit Checklist

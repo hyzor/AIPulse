@@ -9,6 +9,7 @@ import { databaseService } from '../services/databaseService';
 import { finnhubService } from '../services/finnhubService';
 import { gapDetectionService } from '../services/gapDetectionService';
 import { redisService, type RedisCandle } from '../services/redisService';
+import { logger } from '../utils/logger';
 import { isMarketOpen, isTradingDay, getMarketStatus, getTradingDayBounds, getPreviousTradingDayBounds, getNextTradingDay, getHolidayName } from '../utils/marketHours';
 
 import type { HistoryResponse, CandleData, FlushResult } from '../types';
@@ -83,7 +84,7 @@ router.get('/stocks', async (_req, res) => {
     // Check if market is closed - if so, serve from cache only
     if (!isMarketOpen()) {
       const marketStatus = getMarketStatus();
-      console.log(`[API] Market closed (${marketStatus.message}) - serving all stocks from cache`);
+      logger.info(`[API] Market closed (${marketStatus.message}) - serving all stocks from cache`);
 
       const cachedResults = await getAllCachedQuotes(TRACKED_STOCKS);
 
@@ -102,7 +103,7 @@ router.get('/stocks', async (_req, res) => {
       }
 
       // Some symbols missing from cache - fall through to API call
-      console.log(`[API] Only ${cachedResults.length}/${TRACKED_STOCKS.length} symbols in cache, fetching missing from API`);
+      logger.info(`[API] Only ${cachedResults.length}/${TRACKED_STOCKS.length} symbols in cache, fetching missing from API`);
     }
 
     const quotes = await finnhubService.getQuotes([...TRACKED_STOCKS]);
@@ -114,7 +115,7 @@ router.get('/stocks', async (_req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error('[API] Error fetching stocks:', error);
+    logger.error('[API] Error fetching stocks:', error);
     return res.status(500).json({
       success: false,
       error: 'Failed to fetch stock data',
@@ -135,7 +136,7 @@ router.get('/stocks/:symbol', async (req, res) => {
       const cachedResult = await getCachedQuote(uppercaseSymbol);
 
       if (cachedResult) {
-        console.log(`[API] Market closed - serving ${uppercaseSymbol} from cache (${cachedResult.source})`);
+        logger.info(`[API] Market closed - serving ${uppercaseSymbol} from cache (${cachedResult.source})`);
         return res.json({
           success: true,
           data: { ...cachedResult.quote, isMarketClosed: true },
@@ -146,7 +147,7 @@ router.get('/stocks/:symbol', async (req, res) => {
       }
 
       // No cached data - fall through to API call
-      console.log(`[API] Market closed but no cache for ${uppercaseSymbol} - fetching from API`);
+      logger.info(`[API] Market closed but no cache for ${uppercaseSymbol} - fetching from API`);
     }
 
     const quote = await finnhubService.getQuote(uppercaseSymbol);
@@ -157,7 +158,7 @@ router.get('/stocks/:symbol', async (req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error(`[API] Error fetching ${uppercaseSymbol}:`, error);
+    logger.error(`[API] Error fetching ${uppercaseSymbol}:`, error);
     return res.status(500).json({
       success: false,
       error: `Failed to fetch data for ${uppercaseSymbol}`,
@@ -190,7 +191,7 @@ router.get('/profile/:symbol', async (req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error(`[API] Error fetching profile for ${uppercaseSymbol}:`, error);
+    logger.error(`[API] Error fetching profile for ${uppercaseSymbol}:`, error);
     return res.status(500).json({
       success: false,
       error: `Failed to fetch profile for ${uppercaseSymbol}`,
@@ -270,7 +271,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
   if (clientNow) {
     const drift = Math.abs(clientNow.getTime() - Date.now());
     if (drift > MAX_TIME_DRIFT_MS) {
-      console.warn(`[API] Rejecting suspicious client time (drift: ${Math.round(drift / 1000 / 60)}min), using server time`);
+      logger.warn(`[API] Rejecting suspicious client time (drift: ${Math.round(drift / 1000 / 60)}min), using server time`);
       now = new Date();
     } else {
       now = clientNow;
@@ -362,9 +363,9 @@ router.get('/stocks/:symbol/history', async (req, res) => {
     if (dbCandles.length === 0 && finnhubService.isConfigured() && enableHistoricalFetch) {
       // Require at least 20 calls remaining to fetch historical (protect rate limit)
       if (rateLimitStatus.callsRemaining < 20) {
-        console.log(`[API] Skipping historical fetch for ${uppercaseSymbol} - rate limit too low (${rateLimitStatus.callsRemaining} remaining)`);
+        logger.info(`[API] Skipping historical fetch for ${uppercaseSymbol} - rate limit too low (${rateLimitStatus.callsRemaining} remaining)`);
       } else {
-        console.log(`[API] No data in DB for ${uppercaseSymbol}, fetching from Finnhub...`);
+        logger.info(`[API] No data in DB for ${uppercaseSymbol}, fetching from Finnhub...`);
 
         // Map resolution to Finnhub format
         const finnhubResolution: '60' | 'D' = resolution === '1d' ? 'D' : '60';
@@ -399,16 +400,16 @@ router.get('/stocks/:symbol/history', async (req, res) => {
             dbCandles = await databaseService.getCandles(uppercaseSymbol, from, now, resolution);
             fetchedFromApi = true;
 
-            console.log(`[API] Stored ${dbCandles.length} candles for ${uppercaseSymbol}`);
+            logger.info(`[API] Stored ${dbCandles.length} candles for ${uppercaseSymbol}`);
           }
         } catch (error) {
           // Silently fail on 403/429 errors - don't spam logs
-          console.log(`[API] Historical fetch failed for ${uppercaseSymbol}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+          logger.info(`[API] Historical fetch failed for ${uppercaseSymbol}: ${error instanceof Error ? error.message : 'Unknown error'}`);
         }
       }
     } else if (dbCandles.length === 0 && finnhubService.isConfigured() && !enableHistoricalFetch) {
       // Historical fetching disabled (default for free tier)
-      console.log(`[API] Historical fetch disabled for ${uppercaseSymbol} (ENABLE_HISTORICAL_FETCH not set)`);
+      logger.info(`[API] Historical fetch disabled for ${uppercaseSymbol} (ENABLE_HISTORICAL_FETCH not set)`);
     }
 
     // Check if we have recent data in Redis and merge it with DB data
@@ -421,7 +422,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
       try {
         redisCandles = await redisService.getCandles(uppercaseSymbol, from.getTime(), to.getTime());
       } catch (err) {
-        console.log(`[API] Redis fetch failed for ${uppercaseSymbol}:`, err);
+        logger.info(`[API] Redis fetch failed for ${uppercaseSymbol}:`, err);
       }
     }
 
@@ -491,7 +492,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error(`[API] Error fetching history for ${uppercaseSymbol}:`, error);
+    logger.error(`[API] Error fetching history for ${uppercaseSymbol}:`, error);
     res.status(500).json({
       success: false,
       error: `Failed to fetch history for ${uppercaseSymbol}`,
@@ -503,7 +504,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
 // Admin: Manual flush cache to persistent storage (development use)
 router.post('/admin/flush-cache', requireAdmin, async (_req, res) => {
   try {
-    console.log('[Admin] Manual cache flush requested');
+    logger.info('[Admin] Manual cache flush requested');
 
     const result = await candleBufferService.manualFlush();
 
@@ -520,7 +521,7 @@ router.post('/admin/flush-cache', requireAdmin, async (_req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error('[Admin] Error during manual flush:', error);
+    logger.error('[Admin] Error during manual flush:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to flush cache',
@@ -585,7 +586,7 @@ router.get('/earnings', async (_req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error('[API] Error fetching earnings calendar:', error);
+    logger.error('[API] Error fetching earnings calendar:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to fetch earnings calendar',
@@ -620,7 +621,7 @@ router.get('/gaps', async (req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error('[API] Error detecting gaps:', error);
+    logger.error('[API] Error detecting gaps:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to detect collection gaps',
@@ -645,7 +646,7 @@ router.get('/gaps/:symbol', async (req, res) => {
       timestamp: Date.now(),
     });
   } catch (error) {
-    console.error(`[API] Error detecting gaps for ${req.params.symbol}:`, error);
+    logger.error(`[API] Error detecting gaps for ${req.params.symbol}:`, error);
     res.status(500).json({
       success: false,
       error: `Failed to detect collection gaps for ${req.params.symbol}`,

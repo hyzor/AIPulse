@@ -15,6 +15,7 @@ import { TimeRangeProvider, useTimeRange } from './contexts/TimeRangeContext';
 import { useWebSocket, useAutoRefresh } from './hooks/useWebSocket';
 import { stockService } from './services/stockService';
 import { STOCK_CATEGORIES, TRACKED_STOCKS } from './types';
+import { logger } from './utils/logger';
 
 import type { StockQuote, RateLimitStatus, EarningsEvent } from './types';
 
@@ -40,7 +41,7 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
       const events = await stockService.getEarningsCalendar();
       setEarningsEvents(events);
     } catch (err) {
-      console.error('Failed to fetch earnings calendar:', err);
+      logger.error('Failed to fetch earnings calendar:', err);
     }
   }, []);
 
@@ -58,7 +59,7 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
       const status = await stockService.getRateLimitStatus();
       setRateLimit(status);
     } catch (err) {
-      console.error('Failed to fetch rate limit status:', err);
+      logger.error('Failed to fetch rate limit status:', err);
     }
   }, []);
 
@@ -81,7 +82,7 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
       // Subscribe to all stocks via WebSocket
       data.forEach((quote) => { subscribe(quote.symbol); });
     } catch (err) {
-      console.error('Failed to fetch stocks:', err);
+      logger.error('Failed to fetch stocks:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch stock data');
     } finally {
       setIsLoading(false);
@@ -147,14 +148,14 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
       const cachedCount = successfulRefreshes.length - freshCount;
       const failedCount = TRACKED_STOCKS.length - successfulRefreshes.length;
 
-      console.log(`[Refresh] ${freshCount} live, ${cachedCount} cached, ${failedCount} failed`);
+      logger.info(`[Refresh] ${freshCount} live, ${cachedCount} cached, ${failedCount} failed`);
 
       // Refresh rate limit status
       await fetchRateLimit();
 
       return { freshCount, cachedCount, failedCount };
     } catch (err) {
-      console.error('Failed to refresh stocks:', err);
+      logger.error('Failed to refresh stocks:', err);
       return { freshCount: 0, cachedCount: 0, failedCount: TRACKED_STOCKS.length };
     } finally {
       setIsLoading(false);

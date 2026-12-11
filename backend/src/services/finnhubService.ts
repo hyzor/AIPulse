@@ -3,6 +3,7 @@ import { cacheService } from './cacheService';
 import { databaseService } from './databaseService';
 import { finnhubRateLimiter, profileRateLimiter } from './rateLimiter';
 import { redisService } from './redisService';
+import { logger } from '../utils/logger';
 import { isMarketOpen, getMarketStatus } from '../utils/marketHours';
 
 import type { UsageStats } from './rateLimiter';
@@ -42,14 +43,14 @@ class FinnhubService {
       const limiter = endpoint.includes('profile') ? profileRateLimiter : finnhubRateLimiter;
 
       if (!limiter.canMakeCall()) {
-        console.warn(`[Finnhub] Rate limit would be exceeded. Skipping ${endpoint}`);
+        logger.warn(`[Finnhub] Rate limit would be exceeded. Skipping ${endpoint}`);
         throw new Error('Rate limit exceeded - try again later');
       }
 
       // Log warning if near limit
       if (limiter.isNearLimit()) {
         const stats = limiter.getStats();
-        console.warn(`[Finnhub] Approaching rate limit: ${stats.callsInCurrentWindow}/${limiter.getConfig().maxCallsPerMinute} calls used`);
+        logger.warn(`[Finnhub] Approaching rate limit: ${stats.callsInCurrentWindow}/${limiter.getConfig().maxCallsPerMinute} calls used`);
       }
     }
 
@@ -60,12 +61,12 @@ class FinnhubService {
     if (!response.ok) {
       if (response.status === 429) {
         this.consecutiveErrors++;
-        console.error(`[Finnhub] Rate limit hit (429). Consecutive errors: ${this.consecutiveErrors}`);
+        logger.error(`[Finnhub] Rate limit hit (429). Consecutive errors: ${this.consecutiveErrors}`);
 
         // Exponential backoff
         if (this.consecutiveErrors < this.maxConsecutiveErrors) {
           const delay = this.backoffMs * Math.pow(2, this.consecutiveErrors - 1);
-          console.log(`[Finnhub] Backing off for ${delay}ms`);
+          logger.info(`[Finnhub] Backing off for ${delay}ms`);
           await this.sleep(delay);
         }
 
@@ -117,7 +118,7 @@ class FinnhubService {
           };
           // Also cache in memory for faster access
           cacheService.set(cacheKey, quote, 60);
-          console.log(`[Finnhub] Serving ${symbol} from Redis cache (post-restart recovery)`);
+          logger.info(`[Finnhub] Serving ${symbol} from Redis cache (post-restart recovery)`);
           return quote;
         }
       } catch (error) {
@@ -142,7 +143,7 @@ class FinnhubService {
           };
           // Also cache in memory
           cacheService.set(cacheKey, quote, 60);
-          console.log(`[Finnhub] Serving ${symbol} from database (post-restart recovery)`);
+          logger.info(`[Finnhub] Serving ${symbol} from database (post-restart recovery)`);
           return quote;
         }
       } catch (error) {
@@ -156,7 +157,7 @@ class FinnhubService {
       // Try to get any cached data (even expired) since prices don't change when market is closed
       const l1Cached = cacheService.get<StockQuote>(cacheKey);
       if (l1Cached) {
-        console.log(`[Finnhub] Market closed - serving L1 cached data for ${symbol} without API call`);
+        logger.info(`[Finnhub] Market closed - serving L1 cached data for ${symbol} without API call`);
         // Mark as market closed - serving last known price
         return { ...l1Cached, isMarketClosed: true };
       }
@@ -178,7 +179,7 @@ class FinnhubService {
             timestamp: Math.floor(redisQuote.timestamp / 1000), // Convert ms to seconds (Redis stores ms; StockQuote.timestamp is seconds)
           };
           cacheService.set(cacheKey, quote, 60);
-          console.log(`[Finnhub] Market closed - serving Redis cached data for ${symbol} without API call`);
+          logger.info(`[Finnhub] Market closed - serving Redis cached data for ${symbol} without API call`);
           // Mark as market closed - serving last known price
           return { ...quote, isMarketClosed: true };
         }
@@ -203,7 +204,7 @@ class FinnhubService {
             timestamp: new Date(dbQuote.timestamp).getTime() / 1000,
           };
           cacheService.set(cacheKey, quote, 60);
-          console.log(`[Finnhub] Market closed - serving database cached data for ${symbol} without API call`);
+          logger.info(`[Finnhub] Market closed - serving database cached data for ${symbol} without API call`);
           // Mark as market closed - serving last known price
           return { ...quote, isMarketClosed: true };
         }
@@ -212,12 +213,12 @@ class FinnhubService {
       }
 
       // Market is closed but we have no cached data - we must fetch
-      console.log(`[Finnhub] Market closed but no cached data for ${symbol} - fetching from API`);
+      logger.info(`[Finnhub] Market closed but no cached data for ${symbol} - fetching from API`);
     }
 
     // Check rate limit before making request
     if (!finnhubRateLimiter.canMakeCall()) {
-      console.log(`[Finnhub] Rate limit reached, serving cached data for ${symbol}`);
+      logger.info(`[Finnhub] Rate limit reached, serving cached data for ${symbol}`);
       // Return cached data even if expired, rather than fail
       const expired = cacheService.get<StockQuote>(cacheKey);
       if (expired) {
@@ -260,13 +261,13 @@ class FinnhubService {
       if (error instanceof Error && error.message.includes('Rate limit')) {
         const cached = cacheService.get<StockQuote>(cacheKey);
         if (cached) {
-          console.log(`[Finnhub] Returning cached data for ${symbol} due to rate limit`);
+          logger.info(`[Finnhub] Returning cached data for ${symbol} due to rate limit`);
           // Mark as cached data
           return { ...cached, isCached: true };
         }
       }
 
-      console.error(`[Finnhub] Error fetching quote for ${symbol}:`, error);
+      logger.error(`[Finnhub] Error fetching quote for ${symbol}:`, error);
       return null;
     }
   }
@@ -290,7 +291,7 @@ class FinnhubService {
 
       return data;
     } catch (error) {
-      console.error(`[Finnhub] Error fetching profile for ${symbol}:`, error);
+      logger.error(`[Finnhub] Error fetching profile for ${symbol}:`, error);
       return null;
     }
   }
@@ -307,7 +308,7 @@ class FinnhubService {
     // Check if market is closed - if so, serve all from cache to preserve API quota
     if (!isMarketOpen()) {
       const marketStatus = getMarketStatus();
-      console.log(`[Finnhub] Market closed (${marketStatus.message}). Serving ${symbols.length} symbols from cache to preserve API quota.`);
+      logger.info(`[Finnhub] Market closed (${marketStatus.message}). Serving ${symbols.length} symbols from cache to preserve API quota.`);
 
       let fromL1 = 0, fromL2 = 0, fromL3 = 0, _missing = 0;
 
@@ -374,19 +375,19 @@ class FinnhubService {
 
         // No cached data found - must fetch even though market is closed
         _missing++;
-        console.log(`[Finnhub] No cached data for ${symbol} - will fetch from API despite market being closed`);
+        logger.info(`[Finnhub] No cached data for ${symbol} - will fetch from API despite market being closed`);
       }
 
       // If we got all symbols from cache, return early
       if (results.length === symbols.length) {
-        console.log(`[Finnhub] All ${symbols.length} symbols served from cache (L1: ${fromL1}, L2: ${fromL2}, L3: ${fromL3}). API quota preserved.`);
+        logger.info(`[Finnhub] All ${symbols.length} symbols served from cache (L1: ${fromL1}, L2: ${fromL2}, L3: ${fromL3}). API quota preserved.`);
         return results;
       }
 
       // Otherwise, we need to fetch the missing symbols directly
       const fetchedSymbols = results.map((r) => r.symbol);
       const missingSymbols = symbols.filter((s) => !fetchedSymbols.includes(s));
-      console.log(`[Finnhub] ${missingSymbols.length} symbols missing from cache, fetching from API despite market being closed...`);
+      logger.info(`[Finnhub] ${missingSymbols.length} symbols missing from cache, fetching from API despite market being closed...`);
 
       // Fetch missing symbols directly (don't recurse - that would cause infinite loop)
       // Process in batches with rate limiting
@@ -396,7 +397,7 @@ class FinnhubService {
         // Check rate limit before fetching
         const stats = finnhubRateLimiter.getStats();
         if (stats.callsRemaining < batch.length) {
-          console.warn(`[Finnhub] Rate limit too low for missing symbols batch. Skipping ${batch.length} symbols.`);
+          logger.warn(`[Finnhub] Rate limit too low for missing symbols batch. Skipping ${batch.length} symbols.`);
           break;
         }
 
@@ -427,13 +428,13 @@ class FinnhubService {
 
       if (rateLimitReached || stats.callsRemaining < batch.length) {
         if (!rateLimitReached) {
-          console.warn(`[Finnhub] Rate limit reached. Remaining: ${stats.callsRemaining}, Needed for batch: ${batch.length}. Serving cached data for remaining symbols.`);
+          logger.warn(`[Finnhub] Rate limit reached. Remaining: ${stats.callsRemaining}, Needed for batch: ${batch.length}. Serving cached data for remaining symbols.`);
           rateLimitReached = true;
         }
 
         // Try to get ALL remaining symbols from cache
         const remainingSymbols = symbols.slice(i);
-        console.log(`[Finnhub] Fetching ${remainingSymbols.length} symbols from cache...`);
+        logger.info(`[Finnhub] Fetching ${remainingSymbols.length} symbols from cache...`);
 
         for (const symbol of remainingSymbols) {
           const cached = cacheService.get<StockQuote>(`quote:${symbol}`);
@@ -441,7 +442,7 @@ class FinnhubService {
             // Mark as cached data due to rate limiting
             results.push({ ...cached, isCached: true });
           } else {
-            console.warn(`[Finnhub] No cached data available for ${symbol}`);
+            logger.warn(`[Finnhub] No cached data available for ${symbol}`);
           }
         }
 
@@ -478,7 +479,7 @@ class FinnhubService {
   ): Promise<Array<{ t: number; o: number; h: number; l: number; c: number; v: number }> | null> {
     // Check rate limit first
     if (!finnhubRateLimiter.canMakeCall()) {
-      console.log(`[Finnhub] Rate limit reached, skipping historical fetch for ${symbol}`);
+      logger.info(`[Finnhub] Rate limit reached, skipping historical fetch for ${symbol}`);
       return null;
     }
 
@@ -486,7 +487,7 @@ class FinnhubService {
       const fromStr = Math.floor(from);
       const toStr = Math.floor(to);
 
-      console.log(`[Finnhub] Fetching candles for ${symbol}: ${resolution} from ${new Date(fromStr * 1000).toISOString()} to ${new Date(toStr * 1000).toISOString()}`);
+      logger.info(`[Finnhub] Fetching candles for ${symbol}: ${resolution} from ${new Date(fromStr * 1000).toISOString()} to ${new Date(toStr * 1000).toISOString()}`);
 
       // Token already reserved by the canMakeCall() pre-check above —
       // pass false so fetchFromApi does not charge a second token.
@@ -500,10 +501,10 @@ class FinnhubService {
         s: string; // Status
       }>(`/stock/candle?symbol=${symbol}&resolution=${resolution}&from=${fromStr}&to=${toStr}`, false);
 
-      console.log(`[Finnhub] Response for ${symbol}: status=${data?.s}, candles=${data?.c?.length || 0}`);
+      logger.info(`[Finnhub] Response for ${symbol}: status=${data?.s}, candles=${data?.c?.length || 0}`);
 
       if (!data || data.s === 'no_data' || !data.c || data.c.length === 0) {
-        console.log(`[Finnhub] No historical data for ${symbol}: ${data?.s || 'null response'}`);
+        logger.info(`[Finnhub] No historical data for ${symbol}: ${data?.s || 'null response'}`);
         return [];
       }
 
@@ -517,10 +518,10 @@ class FinnhubService {
         v: data.v[i],
       }));
 
-      console.log(`[Finnhub] Fetched ${candles.length} candles for ${symbol} (date range: ${new Date(candles[0].t).toISOString()} to ${new Date(candles[candles.length - 1].t).toISOString()})`);
+      logger.info(`[Finnhub] Fetched ${candles.length} candles for ${symbol} (date range: ${new Date(candles[0].t).toISOString()} to ${new Date(candles[candles.length - 1].t).toISOString()})`);
       return candles;
     } catch (error) {
-      console.error(`[Finnhub] Error fetching historical candles for ${symbol}:`, error);
+      logger.error(`[Finnhub] Error fetching historical candles for ${symbol}:`, error);
       return null;
     }
   }
@@ -544,7 +545,7 @@ class FinnhubService {
     // Fast path 1: L1 memory cache
     const cached = cacheService.get<EarningsEvent[]>(aggregateCacheKey);
     if (cached) {
-      console.log(`[Finnhub] Serving earnings calendar from L1 memory cache (${cached.length} events)`);
+      logger.info(`[Finnhub] Serving earnings calendar from L1 memory cache (${cached.length} events)`);
       return cached;
     }
 
@@ -553,7 +554,7 @@ class FinnhubService {
     if (redisCached) {
       // Promote to L1 for faster access
       cacheService.set(aggregateCacheKey, redisCached, 86400);
-      console.log(`[Finnhub] Serving earnings calendar from L2 Redis cache (${redisCached.length} events)`);
+      logger.info(`[Finnhub] Serving earnings calendar from L2 Redis cache (${redisCached.length} events)`);
       return redisCached;
     }
 
@@ -584,7 +585,7 @@ class FinnhubService {
       // Everything was cached individually — cache aggregate and return
       cacheService.set(aggregateCacheKey, allEvents, 86400);
       await redisService.setJson(redisAggregateKey, allEvents, 86400);
-      console.log(`[Finnhub] Earnings calendar fully cached (${allEvents.length} events)`);
+      logger.info(`[Finnhub] Earnings calendar fully cached (${allEvents.length} events)`);
       return allEvents;
     }
 
@@ -600,7 +601,7 @@ class FinnhubService {
         const stats = finnhubRateLimiter.getStats();
         if (stats.callsRemaining === 0) {
           const delay = finnhubRateLimiter.getRecommendedDelayMs();
-          console.log(
+          logger.info(
             `[Finnhub] Rate limit window full (${stats.callsInCurrentWindow}/${stats.callsInCurrentWindow + stats.callsRemaining}), waiting ${delay}ms before fetching ${symbol}...`,
           );
           await this.sleep(delay + 100);
@@ -633,18 +634,18 @@ class FinnhubService {
           attempts++;
           if (error instanceof Error && error.message.includes('Rate limit exceeded')) {
             if (attempts >= maxAttempts) {
-              console.warn(`[Finnhub] Rate limit persists for ${symbol} after ${maxAttempts} attempts, skipping`);
+              logger.warn(`[Finnhub] Rate limit persists for ${symbol} after ${maxAttempts} attempts, skipping`);
               break;
             }
             const delay = finnhubRateLimiter.getRecommendedDelayMs();
             if (delay > 0) {
-              console.log(
+              logger.info(
                 `[Finnhub] Rate limited on ${symbol}, waiting ${delay}ms (attempt ${attempts}/${maxAttempts})...`,
               );
               await this.sleep(delay + 100);
             }
           } else {
-            console.error(`[Finnhub] Error fetching earnings for ${symbol}:`, error);
+            logger.error(`[Finnhub] Error fetching earnings for ${symbol}:`, error);
             break;
           }
         }
@@ -659,7 +660,7 @@ class FinnhubService {
     // Cache the fully assembled calendar to L1 + L2
     cacheService.set(aggregateCacheKey, allEvents, 86400);
     await redisService.setJson(redisAggregateKey, allEvents, 86400);
-    console.log(
+    logger.info(
       `[Finnhub] Fetched ${allEvents.length} earnings events (${TRACKED_STOCKS.length - missingSymbols.length} from cache, ${missingSymbols.length} fetched live)`,
     );
 

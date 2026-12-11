@@ -1,6 +1,7 @@
 import { cacheService } from './cacheService';
 import { databaseService } from './databaseService';
 import { redisService } from './redisService';
+import { logger } from '../utils/logger';
 
 import type { StockCandle, LatestQuote } from './databaseService';
 import type { RedisCandle, RedisLatestQuote } from './redisService';
@@ -37,7 +38,7 @@ export class CandleBufferService {
       10,
     ) * 1000;
 
-    console.log(`[CandleBuffer] Initialized with L1→Redis: ${this.l1ToRedisInterval}ms, Redis→DB: ${this.redisToDbInterval}ms`);
+    logger.info(`[CandleBuffer] Initialized with L1→Redis: ${this.l1ToRedisInterval}ms, Redis→DB: ${this.redisToDbInterval}ms`);
   }
 
   // Start the persistence timers
@@ -50,7 +51,7 @@ export class CandleBufferService {
       this.flushRedisToDatabase();
     }, this.redisToDbInterval);
 
-    console.log('[CandleBuffer] Persistence timers started');
+    logger.info('[CandleBuffer] Persistence timers started');
   }
 
   // Stop the persistence timers
@@ -63,7 +64,7 @@ export class CandleBufferService {
       clearInterval(this.redisToDbTimer);
       this.redisToDbTimer = null;
     }
-    console.log('[CandleBuffer] Persistence timers stopped');
+    logger.info('[CandleBuffer] Persistence timers stopped');
   }
 
   // Update with a new price tick
@@ -130,9 +131,9 @@ export class CandleBufferService {
 
     try {
       await redisService.addCandle(buffer.symbol, candle);
-      console.log(`[CandleBuffer] Flushed 1m candle to Redis: ${buffer.symbol} @ ${new Date(buffer.startTime).toISOString()}`);
+      logger.info(`[CandleBuffer] Flushed 1m candle to Redis: ${buffer.symbol} @ ${new Date(buffer.startTime).toISOString()}`);
     } catch (error) {
-      console.error(`[CandleBuffer] Error flushing to Redis: ${buffer.symbol}`, error);
+      logger.error(`[CandleBuffer] Error flushing to Redis: ${buffer.symbol}`, error);
     }
   }
 
@@ -152,7 +153,7 @@ export class CandleBufferService {
 
     await Promise.all(promises);
 
-    console.log(`[CandleBuffer] Flushed ${promises.length} buffers to Redis`);
+    logger.info(`[CandleBuffer] Flushed ${promises.length} buffers to Redis`);
   }
 
   // Flush Redis candles to TimescaleDB
@@ -203,16 +204,16 @@ export class CandleBufferService {
           // Trim old candles (keep last 7 days in Redis)
           await redisService.trimOldCandles(symbol, 7);
 
-          console.log(`[CandleBuffer] Flushed ${inserted} candles to TimescaleDB: ${symbol}`);
+          logger.info(`[CandleBuffer] Flushed ${inserted} candles to TimescaleDB: ${symbol}`);
         } catch (error) {
-          console.error(`[CandleBuffer] Error flushing ${symbol} to DB:`, error);
+          logger.error(`[CandleBuffer] Error flushing ${symbol} to DB:`, error);
           // Data remains in pending for recovery
         }
       }
 
       return totalFlushed;
     } catch (error) {
-      console.error('[CandleBuffer] Error in flushRedisToDatabase:', error);
+      logger.error('[CandleBuffer] Error in flushRedisToDatabase:', error);
       return 0;
     }
   }
@@ -263,7 +264,7 @@ export class CandleBufferService {
     try {
       await databaseService.updateLatestQuote(dbQuote);
     } catch (error) {
-      console.error(`[CandleBuffer] Error updating latest quote in DB: ${symbol}`, error);
+      logger.error(`[CandleBuffer] Error updating latest quote in DB: ${symbol}`, error);
     }
   }
 
@@ -288,7 +289,7 @@ export class CandleBufferService {
 
         if (existingCount >= pending.length) {
           // All candles already in DB
-          console.log(`[Recovery] ${symbol}: All ${pending.length} candles already in DB`);
+          logger.info(`[Recovery] ${symbol}: All ${pending.length} candles already in DB`);
           await redisService.clearPendingFlush(symbol);
           continue;
         }
@@ -314,7 +315,7 @@ export class CandleBufferService {
 
           const inserted = await databaseService.insertCandles1m(dbCandles);
           totalRecovered += inserted;
-          console.log(`[Recovery] Recovered ${inserted} candles for ${symbol} (skipped ${existingTimestamps.size})`);
+          logger.info(`[Recovery] Recovered ${inserted} candles for ${symbol} (skipped ${existingTimestamps.size})`);
         }
 
         await redisService.clearPendingFlush(symbol);
@@ -353,14 +354,14 @@ export class CandleBufferService {
           totalRecovered += inserted;
 
           await redisService.clearCandles(symbol);
-          console.log(`[Recovery] Recovered ${inserted} orphaned candles for ${symbol}`);
+          logger.info(`[Recovery] Recovered ${inserted} orphaned candles for ${symbol}`);
         }
       }
 
-      console.log(`[Recovery] Total recovered: ${totalRecovered} candles`);
+      logger.info(`[Recovery] Total recovered: ${totalRecovered} candles`);
       return totalRecovered;
     } catch (error) {
-      console.error('[Recovery] Error during recovery:', error);
+      logger.error('[Recovery] Error during recovery:', error);
       return 0;
     }
   }

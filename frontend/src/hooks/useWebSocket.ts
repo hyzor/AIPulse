@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 
+import { logger } from '../utils/logger';
+
 import type { StockQuote, WebSocketMessage } from '../types';
 
 // Dynamic WebSocket URL - works in both dev and production
@@ -53,7 +55,7 @@ export function useWebSocket(): UseWebSocketReturn {
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log('[WebSocket] Connected');
+        logger.info('[WebSocket] Connected');
         setIsConnected(true);
         setError(null);
 
@@ -79,12 +81,12 @@ export function useWebSocket(): UseWebSocketReturn {
               break;
 
             case 'error':
-              console.error('[WebSocket] Error:', message.error);
+              logger.error('[WebSocket] Error:', message.error);
               setError(message.error || 'Unknown WebSocket error');
               break;
 
             case 'connected':
-              console.log('[WebSocket] Server message:', message.message);
+              logger.info('[WebSocket] Server message:', message.message);
               break;
 
             case 'historicalUpdate':
@@ -99,7 +101,7 @@ export function useWebSocket(): UseWebSocketReturn {
               break;
           }
         } catch (err) {
-          console.error('[WebSocket] Failed to parse message:', err);
+          logger.error('[WebSocket] Failed to parse message:', err);
         }
       };
 
@@ -110,12 +112,12 @@ export function useWebSocket(): UseWebSocketReturn {
           return;
         }
 
-        console.log('[WebSocket] Disconnected');
+        logger.info('[WebSocket] Disconnected');
         setIsConnected(false);
 
         // Attempt to reconnect after 3 seconds
         reconnectTimeoutRef.current = setTimeout(() => {
-          console.log('[WebSocket] Attempting to reconnect...');
+          logger.info('[WebSocket] Attempting to reconnect...');
           connect();
         }, 3000);
       };
@@ -125,11 +127,11 @@ export function useWebSocket(): UseWebSocketReturn {
         if (intentionalClose.current) {
           return;
         }
-        console.error('[WebSocket] Error:', err);
+        logger.error('[WebSocket] Error:', err);
         setError('WebSocket connection error');
       };
     } catch (err) {
-      console.error('[WebSocket] Failed to connect:', err);
+      logger.error('[WebSocket] Failed to connect:', err);
       setError('Failed to establish WebSocket connection');
     }
   }, []);

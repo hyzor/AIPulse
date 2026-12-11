@@ -1,4 +1,4 @@
-import { MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE, MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE, getTimestampForET } from '@aipulse/shared';
+import { MARKET_OPEN_HOUR, MARKET_OPEN_MINUTE, getMarketCloseTime, getTimestampForET } from '@aipulse/shared';
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 
 import { checkMarketOpen } from '../utils/format';
@@ -38,7 +38,9 @@ function getNextTransitionTimestamp(): number | null {
 
   const timeDecimal = hour + minute / 60;
   const openDecimal = MARKET_OPEN_HOUR + MARKET_OPEN_MINUTE / 60;
-  const closeDecimal = MARKET_CLOSE_HOUR + MARKET_CLOSE_MINUTE / 60;
+  // The day's close: 4:00 PM ET, or 1:00 PM ET on an early-close day.
+  const close = getMarketCloseTime(now);
+  const closeDecimal = close.hour + close.minute / 60;
 
   // Day of week in ET
   const dayFormatter = new Intl.DateTimeFormat('en-US', {
@@ -61,9 +63,9 @@ function getNextTransitionTimestamp(): number | null {
   let targetMinute: number;
 
   if (currentlyOpen) {
-    // Next transition: market close today
-    targetHour = MARKET_CLOSE_HOUR;
-    targetMinute = MARKET_CLOSE_MINUTE;
+    // Next transition: market close today (1:00 PM ET on early-close days)
+    targetHour = close.hour;
+    targetMinute = close.minute;
   } else if (isWeekday && !isHoliday && timeDecimal < openDecimal) {
     // Before open today
     targetHour = MARKET_OPEN_HOUR;

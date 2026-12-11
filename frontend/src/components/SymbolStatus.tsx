@@ -1,3 +1,4 @@
+import { getMarketCloseTime } from '@aipulse/shared';
 import { Database } from 'lucide-react';
 
 import { Tooltip } from './Tooltip';
@@ -116,9 +117,11 @@ export function calculateSymbolStatus(
   const hasHistoricalData = candles.length > 0;
   const lastCandle = candles.length > 0 ? candles[candles.length - 1] : null;
 
-  // Check data completeness (market closes at 4:00 PM ET)
-  // For hourly candles, the 15:00 bucket covers the final trading hour (15:00-16:00),
-  // so we consider data complete if the last candle is at or after 15:00 ET.
+  // Check data completeness (market closes at the day's close ET)
+  // For hourly candles, the 15:00 bucket covers the final trading hour (15:00-16:00)
+  // on a regular day, so we consider data complete if the last candle is in
+  // the final trading hour — i.e. at or after (close hour - 1) ET. On an
+  // early-close day (1:00 PM ET close) that is the 12:00 bucket.
   let hasCompleteData = false;
   if (lastCandle) {
     const lastCandleDate = new Date(lastCandle.t);
@@ -138,7 +141,7 @@ export function calculateSymbolStatus(
     } else if ((dp === 'AM' || dp === 'A.M.') && lastCandleHourET === 12) {
       lastCandleHourET = 0;
     }
-    hasCompleteData = lastCandleHourET >= 15;
+    hasCompleteData = lastCandleHourET >= getMarketCloseTime(lastCandleDate).hour - 1;
   }
 
   // Priority order matters - check from most specific to least specific
@@ -176,7 +179,7 @@ export function calculateSymbolStatus(
 
   // After-hours: check if data is complete
   if (isFromToday) {
-    // If the market has already closed for the day (current time >= 4:00 PM ET),
+    // If the market has already closed for the day (current time >= the day's close),
     // consider today's data complete regardless of last candle hour.
     // The last hourly candle (e.g., 15:00) covers the final trading hour.
     const marketHasClosedForDay = isAfterMarketClose(exchange);
@@ -188,7 +191,7 @@ export function calculateSymbolStatus(
   const isWeekendNow = isWeekend('America/New_York');
   const isFromLastTradingSession = isFromLastTradingDay(quote.timestamp);
 
-  // On weekends, data from Friday is complete if the session finished (16:00 ET)
+  // On weekends, data from Friday is complete if the session finished (the day's close)
   if (isWeekendNow && isFromLastTradingSession && hasCompleteData) {
     return 'closed-complete';
   }

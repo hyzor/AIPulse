@@ -285,7 +285,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
 
   switch (range) {
     case '1d': {
-      // 1D view: Show the last trading day's market hours (9:30 AM - 4:00 PM ET)
+      // 1D view: Show the last trading day's market hours (9:30 AM ET to the day's close)
       // If market is open, show current trading day from market open
       // If market is closed, show the most recent completed trading day
       if (isMarketOpen(now)) {

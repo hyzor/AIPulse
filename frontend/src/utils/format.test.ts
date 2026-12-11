@@ -219,3 +219,45 @@ describe('market-hours helpers', () => {
     expect(day.toISOString()).toBe('2026-01-04T00:00:00.000Z');
   });
 });
+
+describe('early-close days (B7)', () => {
+  // Thanksgiving 2026 is Thu Nov 26, so Fri Nov 27 is the early close (EST).
+  const EARLY_CLOSE_1259PM_ET = new Date('2026-11-27T17:59:00Z'); // 12:59 ET
+  const EARLY_CLOSE_1PM_ET = new Date('2026-11-27T18:00:00Z'); // 13:00 ET
+  // Jul 3 2025 is a Thursday in daylight time (EDT): early close.
+  const JUL3_2025_1259PM_EDT = new Date('2025-07-03T16:59:00Z'); // 12:59 EDT
+  const JUL3_2025_1PM_EDT = new Date('2025-07-03T17:00:00Z'); // 13:00 EDT
+  // A normal Friday: 2026-11-20, open until 16:00 ET.
+  const NORMAL_FRI_359PM_ET = new Date('2026-11-20T20:59:00Z'); // 15:59 ET
+  const NORMAL_FRI_4PM_ET = new Date('2026-11-20T21:00:00Z'); // 16:00 ET
+
+  it('checkMarketOpen closes at 1:00 PM ET on an early-close day (EST)', () => {
+    expect(checkMarketOpen('NASDAQ', EARLY_CLOSE_1259PM_ET)).toBe(true);
+    expect(checkMarketOpen('NASDAQ', EARLY_CLOSE_1PM_ET)).toBe(false);
+    expect(checkMarketOpen('NYSE', EARLY_CLOSE_1PM_ET)).toBe(false);
+  });
+
+  it('checkMarketOpen applies the 1:00 PM ET close in daylight time too (EDT)', () => {
+    expect(checkMarketOpen('NASDAQ', JUL3_2025_1259PM_EDT)).toBe(true);
+    expect(checkMarketOpen('NASDAQ', JUL3_2025_1PM_EDT)).toBe(false);
+  });
+
+  it('checkMarketOpen agrees with the shared isMarketOpen at the 1:00 PM ET boundary (B7)', () => {
+    expect(checkMarketOpen('NASDAQ', EARLY_CLOSE_1259PM_ET)).toBe(isMarketOpen(EARLY_CLOSE_1259PM_ET));
+    expect(checkMarketOpen('NASDAQ', EARLY_CLOSE_1PM_ET)).toBe(isMarketOpen(EARLY_CLOSE_1PM_ET));
+    expect(checkMarketOpen('NASDAQ', JUL3_2025_1PM_EDT)).toBe(isMarketOpen(JUL3_2025_1PM_EDT));
+  });
+
+  it('keeps a normal Friday open until 4:00 PM ET', () => {
+    expect(checkMarketOpen('NASDAQ', NORMAL_FRI_359PM_ET)).toBe(true);
+    expect(checkMarketOpen('NASDAQ', NORMAL_FRI_4PM_ET)).toBe(false);
+  });
+
+  it('isAfterMarketClose splits the day at 1:00 PM ET on early-close days', () => {
+    expect(isAfterMarketClose('NASDAQ', EARLY_CLOSE_1259PM_ET)).toBe(false);
+    expect(isAfterMarketClose('NASDAQ', EARLY_CLOSE_1PM_ET)).toBe(true);
+    expect(isAfterMarketClose('NASDAQ', JUL3_2025_1PM_EDT)).toBe(true);
+    expect(isAfterMarketClose('NASDAQ', NORMAL_FRI_359PM_ET)).toBe(false);
+    expect(isAfterMarketClose('NASDAQ', NORMAL_FRI_4PM_ET)).toBe(true);
+  });
+});

@@ -9,7 +9,8 @@ import type { CollectionGap, GapDetectionResult, GapSummary } from '../types';
 
 /**
  * Calculate the number of expected trading minutes between two timestamps.
- * Only counts minutes during market hours (9:30 AM - 4:00 PM ET) on trading days.
+ * Only counts minutes during market hours (9:30 AM ET to the day's close —
+ * 4:00 PM ET, or 1:00 PM ET on early-close days) on trading days.
  */
 function getExpectedTradingMinutes(from: number, to: number): number {
   if (from >= to) { return 0; }
@@ -164,7 +165,7 @@ async function detectGapsForSymbol(
 
       // Only flag if the missing trading minutes exceed the threshold.
       // This prevents overnight/weekend gaps from being counted — e.g. a gap
-      // from 16:00 market close to 09:31 next day has 1,000+ raw minutes but
+      // from the market close to 09:31 next day has 1,000+ raw minutes but
       // only ~1 min of actual trading time, so it should NOT be flagged.
       if (tradingMinutesInGap >= maxGapMinutes) {
         const { tradingStart, tradingEnd, tradingDurationMinutes } =

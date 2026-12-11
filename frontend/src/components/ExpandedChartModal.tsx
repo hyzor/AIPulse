@@ -8,6 +8,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
+  type TooltipContentProps,
 } from 'recharts';
 
 import { StatsPanel } from './StatsPanel';
@@ -306,7 +307,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                           width={60}
                         />
                         <Tooltip
-                          content={({ active, payload }) => {
+                          content={({ active, payload }: TooltipContentProps) => {
                             if (active && payload?.length) {
                               const point = payload[0].payload as ChartPoint;
                               return (

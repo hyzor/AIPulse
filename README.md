@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/aipulse-logo.jpg" alt="AIPulse — AI Stock Monitoring" width="800">
+</p>
+
 # AIPulse
 
 A real-time AI stock monitoring web application featuring dark theme UI, historical charts, server-side caching, and WebSocket-based live updates.

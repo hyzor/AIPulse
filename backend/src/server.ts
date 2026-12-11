@@ -151,8 +151,10 @@ app.post('/api/stocks/:symbol/refresh', async (req, res) => {
     const freshQuote = await finnhubService.getQuote(upperSymbol, true); // Skip cache
 
     if (freshQuote) {
-      // Update candle buffer with fresh data (for historical charts)
-      candleBufferService.updatePrice(upperSymbol, freshQuote.currentPrice, freshQuote.volume, Date.now());
+      // Update candle buffer with fresh data (for historical charts).
+      // /quote `v` is cumulative daily volume — the buffer adds only the
+      // increase since the previous sample (B3).
+      candleBufferService.updatePrice(upperSymbol, freshQuote.currentPrice, freshQuote.volume, Date.now(), 'api', 'cumulative');
 
       // Also update latest quote in DB immediately (so stats show this symbol has data)
       // Pass the ORIGINAL timestamp from Finnhub (in seconds), not current time
@@ -338,8 +340,10 @@ wss.on('connection', (ws) => {
           try {
             const freshQuote = await finnhubService.getQuote(symbol, true); // Skip cache
             if (freshQuote) {
-              // Update candle buffer with fresh data (for historical charts)
-              candleBufferService.updatePrice(symbol, freshQuote.currentPrice, freshQuote.volume, Date.now());
+              // Update candle buffer with fresh data (for historical charts).
+              // /quote `v` is cumulative daily volume — the buffer adds only
+              // the increase since the previous sample (B3).
+              candleBufferService.updatePrice(symbol, freshQuote.currentPrice, freshQuote.volume, Date.now(), 'api', 'cumulative');
 
               // Also update latest quote in DB immediately
               // Pass the ORIGINAL timestamp from Finnhub (in seconds), not current time

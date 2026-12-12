@@ -55,6 +55,17 @@ const TimeRangeContext = createContext<TimeRangeContextType | undefined>(undefin
  */
 export const HISTORY_CACHE_TTL_MS = 60_000;
 
+/**
+ * Symbols the auto-refresh interval (and the visibility-regain refresh)
+ * covers: every tracked stock, owned here. This used to be state set as
+ * a side effect of fetchAllHistory, so whichever of the dashboard's
+ * five StockGrids fetched last decided the set — on 1d that is the Tech
+ * Giants grid, and the interval only ever refreshed AMZN/AAPL/TSLA
+ * (issue #50). Deriving it from TRACKED_STOCKS makes the refresh set
+ * independent of grid mount/call order.
+ */
+const AUTO_REFRESH_SYMBOLS: string[] = [...TRACKED_STOCKS];
+
 interface TimeRangeProviderProps {
   children: ReactNode;
   historicalUpdates?: Map<string, number>; // Map of symbol -> timestamp of last update
@@ -66,7 +77,6 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
   const [historicalData, setHistoricalData] = useState<HistoricalDataCache>({});
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [symbols, setSymbols] = useState<string[]>([]);
   const [dataAvailability, setDataAvailability] = useState<DataAvailabilityInfo>({
     availableTradingDays: 0,
     hasEnoughDataFor7D: false,
@@ -220,7 +230,6 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
   }, [timeRange, isFresh]);
 
   const fetchAllHistory = useCallback(async (symbolsToFetch: string[], options?: FetchHistoryOptions) => {
-    setSymbols(symbolsToFetch);
     // Only show the loading state if something will actually hit the
     // network; an all-cache-hit switch-back shouldn't flash a spinner.
     const willFetch = options?.force
@@ -243,49 +252,40 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     }
   }, [fetchHistory, isFresh, timeRange]);
 
-  // Smart auto-refresh based on market hours
+  // Smart auto-refresh based on market hours. 1d only: longer ranges
+  // are historical, and switching back to 1d refetches via the grids.
   useEffect(() => {
-    if (timeRange === '1d' && symbols.length > 0) {
-      let interval: NodeJS.Timeout | null = null;
+    if (timeRange !== '1d') { return; }
 
-      if (isMarketOpen) {
-        // Market open: refresh every 60s to match background collector
-        logger.info('[TimeRange] Market open - refreshing every 60s');
-        interval = setInterval(() => {
-          fetchAllHistory(symbols, { force: true });
-        }, 60000);
-      } else {
-        // Market closed: refresh every 5 minutes (for stale data detection)
-        // Continuous aggregates update hourly, so this catches new data
-        logger.info('[TimeRange] Market closed - refreshing every 5min');
-        interval = setInterval(() => {
-          fetchAllHistory(symbols, { force: true });
-        }, 5 * 60 * 1000);
-      }
+    // Market open: refresh every 60s to match background collector.
+    // Market closed: every 5 minutes (for stale data detection);
+    // continuous aggregates update hourly, so this catches new data.
+    const intervalMs = isMarketOpen ? 60000 : 5 * 60 * 1000;
+    logger.info(`[TimeRange] Market ${isMarketOpen ? 'open' : 'closed'} - refreshing every ${isMarketOpen ? '60s' : '5min'}`);
+    const interval = setInterval(() => {
+      fetchAllHistory(AUTO_REFRESH_SYMBOLS, { force: true });
+    }, intervalMs);
 
-      return () => {
-        if (interval) { clearInterval(interval); }
-      };
-    }
-  }, [timeRange, symbols, fetchAllHistory, isMarketOpen]);
+    return () => { clearInterval(interval); };
+  }, [timeRange, fetchAllHistory, isMarketOpen]);
 
   // Auto-refresh when window regains focus (after dev break, tab switch, etc.)
   useEffect(() => {
-    if (timeRange === '1d' && symbols.length > 0) {
+    if (timeRange === '1d') {
       const handleVisibilityChange = () => {
         if (document.visibilityState === 'visible') {
           // Check if data is stale (older than 5 minutes)
           const now = Date.now();
           const staleThreshold = 5 * 60 * 1000; // 5 minutes
 
-          const hasStaleData = symbols.some((symbol) => {
+          const hasStaleData = AUTO_REFRESH_SYMBOLS.some((symbol) => {
             const lastUpdated = historicalData[symbol]?.[timeRange]?.lastUpdated;
             return !lastUpdated || (now - lastUpdated) > staleThreshold;
           });
 
           if (hasStaleData) {
             logger.info('[TimeRange] Window visible with stale data, refreshing...');
-            fetchAllHistory(symbols, { force: true });
+            fetchAllHistory(AUTO_REFRESH_SYMBOLS, { force: true });
           }
         }
       };
@@ -293,7 +293,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
       document.addEventListener('visibilitychange', handleVisibilityChange);
       return () => { document.removeEventListener('visibilitychange', handleVisibilityChange); };
     }
-  }, [timeRange, symbols, fetchAllHistory, historicalData]);
+  }, [timeRange, fetchAllHistory, historicalData]);
 
   // External refresh for updated symbols (from WebSocket historical updates)
   // Process ALL symbols that have been updated, not just the last one

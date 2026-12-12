@@ -7,9 +7,10 @@ import { STOCK_CATEGORIES, TRACKED_STOCKS } from '../types';
 
 import type { ReactNode } from 'react';
 
-const { mockGetHistory, mockCheckHealth } = vi.hoisted(() => ({
+const { mockGetHistory, mockCheckHealth, mockMarket } = vi.hoisted(() => ({
   mockGetHistory: vi.fn(),
   mockCheckHealth: vi.fn(),
+  mockMarket: { isMarketOpen: false },
 }));
 
 vi.mock('../services/stockService', () => ({
@@ -20,7 +21,7 @@ vi.mock('../services/stockService', () => ({
 }));
 
 vi.mock('./MarketStatusContext', () => ({
-  useMarketStatus: () => ({ isMarketOpen: false }),
+  useMarketStatus: () => ({ isMarketOpen: mockMarket.isMarketOpen }),
 }));
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -32,6 +33,7 @@ const candles = [{ t: 1_700_000_000_000, o: 100, h: 101, l: 99, c: 100.5, v: 100
 describe('TimeRangeProvider history fetching', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMarket.isMarketOpen = false;
     mockCheckHealth.mockResolvedValue({ finnhubConfigured: true, cacheStats: { keys: 0 } });
     mockGetHistory.mockImplementation((symbol: string) => Promise.resolve({
       symbol,
@@ -141,5 +143,117 @@ describe('TimeRangeProvider history fetching', () => {
     expect(mockGetHistory).toHaveBeenCalledTimes(2);
     expect(result.current.historicalData.NVDA?.['1d']?.error).toBeNull();
     expect(result.current.historicalData.NVDA?.['1d']?.candles).toEqual(candles);
+  });
+});
+
+describe('TimeRangeProvider auto-refresh symbol set (issue #50)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    mockCheckHealth.mockResolvedValue({ finnhubConfigured: true, cacheStats: { keys: 0 } });
+    mockGetHistory.mockImplementation((symbol: string) => Promise.resolve({
+      symbol,
+      resolution: '5m',
+      from: '',
+      to: '',
+      candles,
+      cached: true,
+      partial: false,
+      splitsApplied: [],
+    }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // The symbols the interval actually fetched, from the mock's call log.
+  function refreshedSymbols(): string[] {
+    return mockGetHistory.mock.calls.map((call) => call[0] as string).sort();
+  }
+
+  it('refreshes every tracked symbol on the 60s tick, not just the last grid to fetch', async () => {
+    mockMarket.isMarketOpen = true;
+    const { result } = renderHook(() => useTimeRange(), { wrapper });
+    const all = [...TRACKED_STOCKS];
+
+    // The dashboard's caller pattern on 1d, in mount order: the All
+    // Stocks grid, then one grid per category (Tech Giants last).
+    // CategoryPerformance does not fetch on 1d. The auto-refresh set
+    // used to be whatever the last of these calls passed, so the 60s
+    // interval only ever refreshed AMZN/AAPL/TSLA.
+    await act(async () => {
+      await Promise.all([
+        result.current.fetchAllHistory(all),
+        ...Object.values(STOCK_CATEGORIES).map((symbols) => result.current.fetchAllHistory(symbols)),
+      ]);
+    });
+    mockGetHistory.mockClear();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    expect(refreshedSymbols()).toEqual([...TRACKED_STOCKS].sort());
+  });
+
+  it('covers all tracked symbols regardless of grid call order', async () => {
+    mockMarket.isMarketOpen = true;
+    const { result } = renderHook(() => useTimeRange(), { wrapper });
+
+    // Reverse mount order, ending on the smallest category, and never
+    // an all-symbols call at all: the refresh set must not depend on
+    // who fetched last (or on anyone having fetched everything).
+    await act(async () => {
+      await Promise.all(
+        Object.values(STOCK_CATEGORIES).reverse()
+          .map((symbols) => result.current.fetchAllHistory(symbols)),
+      );
+    });
+    mockGetHistory.mockClear();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    expect(refreshedSymbols()).toEqual([...TRACKED_STOCKS].sort());
+  });
+
+  it('keeps the 5-minute cadence with the full set while the market is closed', async () => {
+    mockMarket.isMarketOpen = false;
+    const { result } = renderHook(() => useTimeRange(), { wrapper });
+
+    await act(async () => {
+      await Promise.all([
+        result.current.fetchAllHistory([...TRACKED_STOCKS]),
+        ...Object.values(STOCK_CATEGORIES).map((symbols) => result.current.fetchAllHistory(symbols)),
+      ]);
+    });
+    mockGetHistory.mockClear();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(mockGetHistory).not.toHaveBeenCalled();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(4 * 60_000); });
+    expect(refreshedSymbols()).toEqual([...TRACKED_STOCKS].sort());
+  });
+
+  it('does not run the interval on non-1d ranges', async () => {
+    mockMarket.isMarketOpen = true;
+    const { result } = renderHook(() => useTimeRange(), { wrapper });
+    const all = [...TRACKED_STOCKS];
+
+    // On 7d/30d/90d/180d CategoryPerformance also fetches (all symbols,
+    // last), but the interval is 1d-only, so nothing ticks.
+    act(() => { result.current.setTimeRange('7d'); });
+    await act(async () => {
+      await Promise.all([
+        result.current.fetchAllHistory(all),
+        ...Object.values(STOCK_CATEGORIES).map((symbols) => result.current.fetchAllHistory(symbols)),
+        result.current.fetchAllHistory(all),
+      ]);
+    });
+    mockGetHistory.mockClear();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+
+    expect(mockGetHistory).not.toHaveBeenCalled();
   });
 });

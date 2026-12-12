@@ -256,4 +256,31 @@ describe('TimeRangeProvider auto-refresh symbol set (issue #50)', () => {
 
     expect(mockGetHistory).not.toHaveBeenCalled();
   });
+
+  it('lets the freshness cache arbitrate the tick: fresh symbols are skipped, stale ones fetch', async () => {
+    mockMarket.isMarketOpen = true;
+    const { result } = renderHook(() => useTimeRange(), { wrapper });
+
+    // t=0: NVDA fetched (e.g. by a WS historicalUpdate force-fetch,
+    // which stamps the same lastFetched the interval consults).
+    await act(async () => { await result.current.fetchHistory('NVDA', { force: true }); });
+
+    // t=30s: AAPL fetched the same way.
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await act(async () => { await result.current.fetchHistory('AAPL', { force: true }); });
+
+    mockGetHistory.mockClear();
+
+    // t=60s tick: AAPL is 30s old (fresh) and must be skipped — no
+    // duplicate request for work the WS path just did. NVDA is exactly
+    // at the TTL boundary (stale) and fetches, as do the never-fetched
+    // symbols.
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(refreshedSymbols()).toEqual(TRACKED_STOCKS.filter((s) => s !== 'AAPL').sort());
+
+    // t=120s tick: AAPL is now 90s old and fetches too (heal bound).
+    mockGetHistory.mockClear();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(refreshedSymbols()).toContain('AAPL');
+  });
 });

@@ -254,16 +254,29 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
 
   // Smart auto-refresh based on market hours. 1d only: longer ranges
   // are historical, and switching back to 1d refetches via the grids.
+  //
+  // Deliberately NOT force-fetched: the 60s freshness cache arbitrates.
+  // During market hours the WebSocket historicalUpdate path already
+  // force-refetches each symbol roughly once a minute and stamps the
+  // same lastFetched timestamp, so a non-forced tick is a zero-cost
+  // safety net for symbols that path missed (WS gaps are not replayed
+  // on reconnect, no-trade symbols may not broadcast) — those are older
+  // than the TTL at the next tick and fetch normally. Worst-case heal
+  // latency after a client-side WS gap is ~60-120s, vs 60s for a forced
+  // tick, at roughly half the steady-state traffic (~15 vs ~30 own-
+  // backend history requests/min/client). Market closed, the 5min tick
+  // always exceeds the TTL, so it fetches exactly as a forced tick
+  // would (catches hourly continuous-aggregate updates and flushes).
   useEffect(() => {
     if (timeRange !== '1d') { return; }
 
-    // Market open: refresh every 60s to match background collector.
+    // Market open: check every 60s to match background collector.
     // Market closed: every 5 minutes (for stale data detection);
     // continuous aggregates update hourly, so this catches new data.
     const intervalMs = isMarketOpen ? 60000 : 5 * 60 * 1000;
     logger.info(`[TimeRange] Market ${isMarketOpen ? 'open' : 'closed'} - refreshing every ${isMarketOpen ? '60s' : '5min'}`);
     const interval = setInterval(() => {
-      fetchAllHistory(AUTO_REFRESH_SYMBOLS, { force: true });
+      fetchAllHistory(AUTO_REFRESH_SYMBOLS);
     }, intervalMs);
 
     return () => { clearInterval(interval); };

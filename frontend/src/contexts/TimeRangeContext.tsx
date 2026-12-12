@@ -4,6 +4,7 @@ import { stockService } from '../services/stockService';
 import { TRACKED_STOCKS } from '../types';
 import { useMarketStatus } from './MarketStatusContext';
 import { logger } from '../utils/logger';
+import { getDataAvailabilityWarning, REQUIRED_TRADING_DAYS } from '../utils/timeRange';
 
 import type { TimeRange, HistoricalDataCache, SymbolHistoryState } from '../types';
 import type { ReactNode } from 'react';
@@ -12,6 +13,8 @@ interface DataAvailabilityInfo {
   availableTradingDays: number;
   hasEnoughDataFor7D: boolean;
   hasEnoughDataFor30D: boolean;
+  hasEnoughDataFor3M: boolean;
+  hasEnoughDataFor6M: boolean;
   warning: string | null;
 }
 
@@ -47,6 +50,8 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     availableTradingDays: 0,
     hasEnoughDataFor7D: false,
     hasEnoughDataFor30D: false,
+    hasEnoughDataFor3M: false,
+    hasEnoughDataFor6M: false,
     warning: null,
   });
 
@@ -76,8 +81,10 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
         setDataAvailability((prev) => ({
           ...prev,
           availableTradingDays: tradingDays,
-          hasEnoughDataFor7D: tradingDays >= 7,
-          hasEnoughDataFor30D: tradingDays >= 30,
+          hasEnoughDataFor7D: tradingDays >= REQUIRED_TRADING_DAYS['7d'],
+          hasEnoughDataFor30D: tradingDays >= REQUIRED_TRADING_DAYS['30d'],
+          hasEnoughDataFor3M: tradingDays >= REQUIRED_TRADING_DAYS['90d'],
+          hasEnoughDataFor6M: tradingDays >= REQUIRED_TRADING_DAYS['180d'],
         }));
       }
     } catch (err) {
@@ -255,32 +262,12 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     }
   }, [fetchAllHistory, historicalData]);
 
-  // Calculate warning based on current timeRange and available data
-  const getDataWarning = useCallback((): string | null => {
-    const tradingDays = dataAvailability.availableTradingDays;
-
-    // Show warning for 7D view when insufficient data
-    if (timeRange === '7d') {
-      if (tradingDays === 0) {
-        return 'Need 7 trading days of history. Data collection in progress.';
-      }
-      if (tradingDays < 7) {
-        return `Need 7 trading days of history. Currently have ${tradingDays}.`;
-      }
-    }
-
-    // Show warning for 30D view when insufficient data
-    if (timeRange === '30d') {
-      if (tradingDays === 0) {
-        return 'Need 30 trading days of history. Data collection in progress.';
-      }
-      if (tradingDays < 30) {
-        return `Need 30 trading days of history. Currently have ${tradingDays}.`;
-      }
-    }
-
-    return null;
-  }, [timeRange, dataAvailability.availableTradingDays]);
+  // Warning when stored history is shorter than the selected range; the
+  // chart still shows whatever data exists (see utils/timeRange).
+  const getDataWarning = useCallback(
+    (): string | null => getDataAvailabilityWarning(timeRange, dataAvailability.availableTradingDays),
+    [timeRange, dataAvailability.availableTradingDays],
+  );
 
   return (
     <TimeRangeContext.Provider

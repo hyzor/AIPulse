@@ -5,6 +5,7 @@ import { Tooltip } from './Tooltip';
 import { useMarketStatus } from '../contexts/MarketStatusContext';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { STOCK_CATEGORIES, STOCK_DISPLAY_NAMES, TRACKED_STOCKS } from '../types';
+import { getLastPeriodLabel } from '../utils/timeRange';
 
 import type { StockQuote, TimeRange, CandleData } from '../types';
 
@@ -131,16 +132,10 @@ function getLastTradingDate(): string {
 }
 
 function getPeriodLabel(timeRange: TimeRange, marketIsOpen: boolean): string {
-  switch (timeRange) {
-    case '1d':
-      return marketIsOpen ? 'Today (Live)' : getLastTradingDate();
-    case '7d':
-      return 'Last 7 Days';
-    case '30d':
-      return 'Last 30 Days';
-    default:
-      return 'Today';
+  if (timeRange === '1d') {
+    return marketIsOpen ? 'Today (Live)' : getLastTradingDate();
   }
+  return getLastPeriodLabel(timeRange);
 }
 
 // ─── StockCell (memoized) ───
@@ -305,8 +300,10 @@ export function SectorHeatmap({ stocks, onStockClick }: SectorHeatmapProps): Rea
 
   const timeRangeOptions: { value: TimeRange; label: string }[] = [
     { value: '1d', label: isMarketOpen ? 'Today (Live)' : 'Previous Close' },
-    { value: '7d', label: 'Last 7 Days' },
-    { value: '30d', label: 'Last 30 Days' },
+    { value: '7d', label: getLastPeriodLabel('7d') },
+    { value: '30d', label: getLastPeriodLabel('30d') },
+    { value: '90d', label: getLastPeriodLabel('90d') },
+    { value: '180d', label: getLastPeriodLabel('180d') },
   ];
 
   return (

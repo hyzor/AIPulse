@@ -49,7 +49,7 @@ export interface PeriodChange {
 }
 
 /**
- * Change over the displayed candle window (7D/30D views), measured from the
+ * Change over the displayed candle window (7D and longer views), from the
  * first candle's open to `currentPrice` — the convention the heatmap, top
  * performers, and category panels already use. Returns null with fewer than
  * two candles or a non-positive opening price so callers fall back to the

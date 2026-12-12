@@ -6,6 +6,7 @@ import { TRACKED_STOCKS, STOCK_COUNTRIES, type GapSummary } from '../types';
 import { FlagIcon } from './FlagIcon';
 import { Tooltip } from './Tooltip';
 import { logger } from '../utils/logger';
+import { REQUIRED_TRADING_DAYS } from '../utils/timeRange';
 
 interface DataStats {
   total1mCandles: number;
@@ -104,8 +105,9 @@ export function DataCollectionStatus() {
     ? Math.floor((totalCandles1h / symbolsWith1hData) / 6.5)
     : 0;
 
-  // Define milestones for data collection progress
-  // Clear progression: Data → Today → Week → Multi-week
+  // Define milestones for data collection progress, one per time range.
+  // The 3M/6M windows are 90/180 calendar days, holding roughly 63/126
+  // trading sessions (REQUIRED_TRADING_DAYS), so those are the unlocks.
   type Milestone = {
     label: string;
     completed: boolean;
@@ -126,61 +128,63 @@ export function DataCollectionStatus() {
       label: 'Today',
       completed: chartsReady,
       inProgress: has1mData && !chartsReady,
-      progressPercent: 25,
+      progressPercent: 20,
       description: '1-hour charts ready for current day',
     },
     {
-      label: '2 Days',
-      completed: chartsReady && estimatedTradingDays >= 2,
-      inProgress: chartsReady && estimatedTradingDays >= 1 && estimatedTradingDays < 2,
-      progressPercent: 50,
-      description: '2+ days for 1D view comparison',
-    },
-    {
       label: '7 Days',
-      completed: chartsReady && estimatedTradingDays >= 7,
-      inProgress: chartsReady && estimatedTradingDays >= 2 && estimatedTradingDays < 7,
-      progressPercent: 75,
+      completed: chartsReady && estimatedTradingDays >= REQUIRED_TRADING_DAYS['7d'],
+      inProgress: chartsReady && estimatedTradingDays < REQUIRED_TRADING_DAYS['7d'],
+      progressPercent: 40,
       description: '7 trading days for 7D view',
     },
     {
       label: '30 Days',
-      completed: has1dData && estimatedTradingDays >= 30,
-      inProgress: chartsReady && estimatedTradingDays >= 7 && estimatedTradingDays < 30,
-      progressPercent: 100,
+      completed: has1dData && estimatedTradingDays >= REQUIRED_TRADING_DAYS['30d'],
+      inProgress: chartsReady
+        && estimatedTradingDays >= REQUIRED_TRADING_DAYS['7d']
+        && estimatedTradingDays < REQUIRED_TRADING_DAYS['30d'],
+      progressPercent: 60,
       description: '30 trading days for 30D view',
+    },
+    {
+      label: '3 Mo',
+      completed: estimatedTradingDays >= REQUIRED_TRADING_DAYS['90d'],
+      inProgress: estimatedTradingDays >= REQUIRED_TRADING_DAYS['30d']
+        && estimatedTradingDays < REQUIRED_TRADING_DAYS['90d'],
+      progressPercent: 80,
+      description: `${REQUIRED_TRADING_DAYS['90d']} trading days for the full 3M view`,
+    },
+    {
+      label: '6 Mo',
+      completed: estimatedTradingDays >= REQUIRED_TRADING_DAYS['180d'],
+      inProgress: estimatedTradingDays >= REQUIRED_TRADING_DAYS['90d']
+        && estimatedTradingDays < REQUIRED_TRADING_DAYS['180d'],
+      progressPercent: 100,
+      description: `${REQUIRED_TRADING_DAYS['180d']} trading days for the full 6M view`,
     },
   ];
 
-  // Calculate progress based on actual data state
-  // Milestones are at fixed visual positions, progress fills to the appropriate milestone
-  // Data (0%), Today (25%), 2 Days (50%), 7 Days (75%), 30 Days (100%)
+  // Progress fills between the milestone positions above (0/20/40/60/80/100),
+  // interpolating within each stage by trading days collected.
   let progress: number;
 
   if (!has1mData) {
-    // Stage 1: Data - filling to 0% milestone
     progress = 5;
   } else if (!chartsReady) {
-    // Stage 2: Today - filling to 25% milestone
-    progress = 15;
-  } else if (estimatedTradingDays < 2) {
-    // Stage 3: Between Today (25%) and 2 Days (50%)
-    // Only advance when we actually have more than 1 day
-    const dayProgress = Math.max(0, estimatedTradingDays - 1) / 1;
-    progress = 25 + (dayProgress * 25);
-  } else if (estimatedTradingDays < 7) {
-    // Stage 4: Between 2 Days (50%) and 7 Days (75%)
-    // 6 days should be at ~70%, just before the 7 Days milestone at 75%
-    const daysIntoStage = estimatedTradingDays - 2; // 0 to 5
-    const dayProgress = daysIntoStage / 5;
-    progress = 50 + (dayProgress * 25);
-  } else if (estimatedTradingDays < 30) {
-    // Stage 5: Between 7 Days (75%) and 30 Days (100%)
-    const daysIntoStage = estimatedTradingDays - 7; // 0 to 23
-    const dayProgress = daysIntoStage / 23;
-    progress = 75 + (dayProgress * 25);
+    progress = 12;
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['7d']) {
+    progress = 20 + (estimatedTradingDays / REQUIRED_TRADING_DAYS['7d']) * 20;
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['30d']) {
+    const stageDays = REQUIRED_TRADING_DAYS['30d'] - REQUIRED_TRADING_DAYS['7d'];
+    progress = 40 + ((estimatedTradingDays - REQUIRED_TRADING_DAYS['7d']) / stageDays) * 20;
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['90d']) {
+    const stageDays = REQUIRED_TRADING_DAYS['90d'] - REQUIRED_TRADING_DAYS['30d'];
+    progress = 60 + ((estimatedTradingDays - REQUIRED_TRADING_DAYS['30d']) / stageDays) * 20;
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['180d']) {
+    const stageDays = REQUIRED_TRADING_DAYS['180d'] - REQUIRED_TRADING_DAYS['90d'];
+    progress = 80 + ((estimatedTradingDays - REQUIRED_TRADING_DAYS['90d']) / stageDays) * 20;
   } else {
-    // Complete
     progress = 100;
   }
 
@@ -205,14 +209,22 @@ export function DataCollectionStatus() {
     status = 'Building 7D charts...';
     statusColor = 'text-neon-blue';
     statusDetail = `${estimatedTradingDays} of 7 trading days collected. 7D view unlocks at 7 trading days.`;
-  } else if (estimatedTradingDays < 30) {
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['30d']) {
     status = 'Building 30D charts...';
     statusColor = 'text-neon-green';
-    statusDetail = `${estimatedTradingDays} of 30 trading days collected. 30D view unlocks at 30 trading days.`;
+    statusDetail = `${estimatedTradingDays} of ${REQUIRED_TRADING_DAYS['30d']} trading days collected. 30D view unlocks at ${REQUIRED_TRADING_DAYS['30d']} trading days.`;
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['90d']) {
+    status = 'Building 3M charts...';
+    statusColor = 'text-neon-green';
+    statusDetail = `${estimatedTradingDays} of ${REQUIRED_TRADING_DAYS['90d']} trading days collected. The full 3M view needs ${REQUIRED_TRADING_DAYS['90d']} trading days; it shows available data meanwhile.`;
+  } else if (estimatedTradingDays < REQUIRED_TRADING_DAYS['180d']) {
+    status = 'Building 6M charts...';
+    statusColor = 'text-neon-green';
+    statusDetail = `${estimatedTradingDays} of ${REQUIRED_TRADING_DAYS['180d']} trading days collected. The full 6M view needs ${REQUIRED_TRADING_DAYS['180d']} trading days; it shows available data meanwhile.`;
   } else {
     status = 'All charts ready';
     statusColor = 'text-neon-green';
-    statusDetail = `${estimatedTradingDays}+ trading days of history. All views (1D, 7D, 30D) available.`;
+    statusDetail = `${estimatedTradingDays}+ trading days of history. All views (1D, 7D, 30D, 3M, 6M) available.`;
   }
 
   return (
@@ -288,7 +300,7 @@ export function DataCollectionStatus() {
             <span className="text-[10px] text-gray-500">{symbolsWith1hData} symbols</span>
           </div>
         </Tooltip>
-        <Tooltip content="Daily OHLC candles aggregated from hourly data. Used for 7D and 30D historical views and trading day calculations." position="top">
+        <Tooltip content="Daily OHLC candles aggregated from hourly data. Used for trading day calculations; the 3M and 6M views chart daily bars built from hourly candles." position="top">
           <div className={`flex flex-col p-2 rounded-sm cursor-help border min-w-[100px] ${has1dData ? 'bg-dark-700/50 border-dark-600' : 'bg-dark-800/30 border-dark-700'}`}>
             <span className="text-xs text-gray-500">Daily Candles</span>
             <span className={`font-mono font-medium ${has1dData ? 'text-neon-green' : 'text-gray-600'}`}>
@@ -432,11 +444,14 @@ export function DataCollectionStatus() {
           {chartsReady && estimatedTradingDays >= 2 && estimatedTradingDays < 7 && (
             `You can view ${estimatedTradingDays} trading days of history. Keep collecting to unlock 7D view (shows week trends).`
           )}
-          {chartsReady && estimatedTradingDays >= 7 && estimatedTradingDays < 30 && (
+          {chartsReady && estimatedTradingDays >= 7 && estimatedTradingDays < REQUIRED_TRADING_DAYS['30d'] && (
             `7D view is now available! Keep collecting to unlock 30D view (shows monthly trends). Currently at ${estimatedTradingDays} trading days.`
           )}
-          {chartsReady && estimatedTradingDays >= 30 && (
-            'All time range views are available: 1D (today), 7D (week), 30D (month).'
+          {chartsReady && estimatedTradingDays >= REQUIRED_TRADING_DAYS['30d'] && estimatedTradingDays < REQUIRED_TRADING_DAYS['180d'] && (
+            `30D view is now available! The 3M and 6M views show available data and fill in as history grows to ${REQUIRED_TRADING_DAYS['90d']} and ${REQUIRED_TRADING_DAYS['180d']} trading days. Currently at ${estimatedTradingDays} trading days.`
+          )}
+          {chartsReady && estimatedTradingDays >= REQUIRED_TRADING_DAYS['180d'] && (
+            'All time range views are available: 1D (today), 7D (week), 30D (month), 3M and 6M (daily bars).'
           )}
         </p>
       </div>

@@ -1,4 +1,5 @@
 import { useTimeRange } from '../contexts/TimeRangeContext';
+import { TIME_RANGE_SHORT_LABELS } from '../utils/timeRange';
 
 import type { TimeRange } from '../types';
 
@@ -9,9 +10,11 @@ interface TimeRangeOption {
 }
 
 const timeRangeOptions: TimeRangeOption[] = [
-  { value: '1d', label: '1D', description: 'Today (intraday)' },
-  { value: '7d', label: '7D', description: 'Last 7 sessions' },
-  { value: '30d', label: '30D', description: 'Last 30 sessions' },
+  { value: '1d', label: TIME_RANGE_SHORT_LABELS['1d'], description: 'Today (intraday)' },
+  { value: '7d', label: TIME_RANGE_SHORT_LABELS['7d'], description: 'Last 7 sessions' },
+  { value: '30d', label: TIME_RANGE_SHORT_LABELS['30d'], description: 'Last 30 sessions' },
+  { value: '90d', label: TIME_RANGE_SHORT_LABELS['90d'], description: 'Last 3 months (daily)' },
+  { value: '180d', label: TIME_RANGE_SHORT_LABELS['180d'], description: 'Last 6 months (daily)' },
 ];
 
 export function TimeRangeToggle() {

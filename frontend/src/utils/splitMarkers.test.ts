@@ -113,6 +113,33 @@ describe('getSplitMarkers', () => {
     expect(markers[0].anchor).toBe('end');
   });
 
+  it('places the marker on the ex-date bar in a 1-year daily-bar window', () => {
+    // A 365-day window ending 11 Dec 2026 starts 11 Dec 2025. Daily
+    // bars on weekdays, timestamped at UTC midnight, as the 1Y view
+    // serves them; SNDK's 20 Nov 2026 ex-date sits near the right edge
+    // (the stored history only reaches back to April 2026 for now, but
+    // the marker must land correctly once the window is full, too).
+    const daily: CandleData[] = [];
+    for (
+      let t = Date.UTC(2025, 11, 12);
+      t <= Date.UTC(2026, 11, 11);
+      t += 24 * 60 * 60 * 1000
+    ) {
+      const day = new Date(t).getUTCDay();
+      if (day !== 0 && day !== 6) { daily.push(candle(t, 90)); }
+    }
+    expect(daily.length).toBeGreaterThan(252);
+
+    const markers = getSplitMarkers([SNDK_SPLIT], daily);
+
+    expect(markers).toHaveLength(1);
+    expect(markers[0].x).toBe(Date.UTC(2026, 10, 20, 0, 0));
+    expect(markers[0].label).toBe('8:1 SPLIT');
+    expect(markers[0].dateLabel).toBe('20 Nov 2026');
+    // ~94% across the window, so the chip hangs left of the line.
+    expect(markers[0].anchor).toBe('end');
+  });
+
   it('returns no marker when the window starts after the split', () => {
     const after: CandleData[] = [candle(NOV_20, 79.24), candle(NOV_23, 81.48)];
     expect(getSplitMarkers([SNDK_SPLIT], after)).toEqual([]);

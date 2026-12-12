@@ -251,9 +251,12 @@ describe('GET /api/stocks/:symbol/history split adjustment', () => {
   it.each([
     ['90d', 90],
     ['180d', 180],
+    ['365d', 365],
   ])('defaults %s to daily bars over a %i-day window, split-adjusted', async (range, days) => {
-    // No explicit resolution: the 3M/6M ranges must pick '1d' themselves
-    // (180d previously fell through to the '1h' default). The stored
+    // No explicit resolution: the 3M/6M/1Y ranges must pick '1d'
+    // themselves (180d previously fell through to the '1h' default, and
+    // 365d would too without its own case — the numeric-days fallback
+    // only fixes the window, not the resolution). The stored
     // history here is only the November hourly rows — far shorter than
     // the window — which must degrade gracefully: serve what exists.
     mockDbGetCandles.mockResolvedValue(sndks1h());
@@ -280,6 +283,62 @@ describe('GET /api/stocks/:symbol/history split adjustment', () => {
     expect(candles[1].c).toBeCloseTo(80.98, 2);
     expect(body.meta.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
   });
+  it('serves a full 1Y window as ~252 daily bars from bounded 1h rows, split-adjusted', async () => {
+    // A full year of stored history: hourly rows (7 per session) on
+    // weekdays from 12 Dec 2025 to 11 Dec 2026, raw prices — $800
+    // closes before SNDK's 20 Nov 2026 ex-date, $100 after. The 1h
+    // fetch must stay bounded by the 365-day window (~1,764 rows), and
+    // the split adjustment must hold across the whole window: every
+    // daily bar reads $100, with no cliff at the ex-date.
+    const exDate = Date.UTC(2026, 10, 20);
+    const hourly: StockCandle[] = [];
+    for (let t = Date.UTC(2025, 11, 12); t <= Date.UTC(2026, 11, 11); t += 24 * 60 * 60 * 1000) {
+      const day = new Date(t).getUTCDay();
+      if (day === 0 || day === 6) { continue; }
+      const close = t < exDate ? 800 : 100;
+      for (let hour = 14; hour <= 20; hour++) {
+        hourly.push({
+          time: new Date(t + hour * 60 * 60 * 1000),
+          symbol: 'SNDK',
+          open: close, high: close, low: close, close,
+          volume: 1000,
+          source: 'api',
+        });
+      }
+    }
+    expect(hourly.length).toBeLessThan(1900);
+    mockDbGetCandles.mockResolvedValue(hourly);
+    mockGetSplits.mockResolvedValue([SNDK_SPLIT]);
+
+    const { status, body } = await getHistory('range=365d&now=1797028800000');
+
+    expect(status).toBe(200);
+    expect(body.data.resolution).toBe('1d');
+    // The DB query is bounded to exactly the 365-day window at 1h.
+    expect(mockDbGetCandles).toHaveBeenCalledWith(
+      'SNDK',
+      new Date(1797028800000 - 365 * 24 * 60 * 60 * 1000),
+      new Date(1797028800000),
+      '1h',
+    );
+    const candles = body.data.candles as Array<{ t: number; c: number; v: number }>;
+    // One daily bar per weekday in the window (~252 trading days).
+    expect(candles.length).toBeGreaterThan(252);
+    expect(candles.length).toBeLessThan(270);
+    // Adjusted throughout: pre-split $800 / 8 = $100, ex-date and after
+    // untouched at $100 — no -87.5% cliff anywhere in the year.
+    expect(candles[0].c).toBe(100);
+    const exDateBar = candles.find((c) => c.t === exDate);
+    const preSplitBar = candles[candles.findIndex((c) => c.t === exDate) - 1];
+    expect(preSplitBar.c).toBe(100);
+    expect(exDateBar?.c).toBe(100);
+    expect(candles[candles.length - 1].c).toBe(100);
+    // Volumes follow the same adjustment: 7 hours x 1,000, x8 pre-split.
+    expect(preSplitBar.v).toBe(56_000);
+    expect(exDateBar?.v).toBe(7_000);
+    expect(body.meta.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
+  });
+
 });
 
 describe('GET /api/stocks/:symbol/history Redis merge window', () => {

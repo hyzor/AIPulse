@@ -250,7 +250,8 @@ router.get('/stocks/:symbol/history', async (req, res) => {
   // - 30D: 1h resolution (hourly candles from aggregates, ~195 points for 30 days)
   // - 3M (90d): 1d resolution (daily bars, ~63 points for 90 calendar days)
   // - 6M (180d): 1d resolution (daily bars, ~126 points for 180 calendar days)
-  // - 1y: 1d resolution (daily)
+  // - 1Y (365d): 1d resolution (daily bars, ~252 points for 365 calendar days;
+  //   the legacy '1y' alias resolves the same way)
   let resolution = (req.query.resolution as '1m' | '5m' | '10m' | '30m' | '1h' | '4h' | '1d');
   if (!resolution) {
     switch (range) {
@@ -265,6 +266,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
         break;
       case '90d':
       case '180d':
+      case '365d':
       case '1y':
         resolution = '1d';
         break;
@@ -328,6 +330,7 @@ router.get('/stocks/:symbol/history', async (req, res) => {
     case '180d':
       from = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000);
       break;
+    case '365d':
     case '1y':
       from = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
       break;

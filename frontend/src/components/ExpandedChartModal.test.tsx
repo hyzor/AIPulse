@@ -174,4 +174,31 @@ describe('ExpandedChartModal split markers', () => {
     // Gap detection scans 1-minute candles; the daily-bar ranges skip it.
     expect(stockService.getSymbolGaps).not.toHaveBeenCalled();
   });
+
+  it('renders the split marker and 1-year caption on the 1Y daily-bar view, without a gap scan', () => {
+    vi.mocked(stockService.getSymbolGaps).mockClear();
+    mockState.timeRange = '365d';
+    // Daily bars at UTC midnight around the ex-date, as the 1Y view
+    // serves them (19/20/23 Nov 2026) — the split falls inside the
+    // 1Y window, and stored history only reaching back to April 2026
+    // means the window is short for now, which must render as-is.
+    mockState.candles = [
+      { t: Date.UTC(2026, 10, 19), o: 94.4, h: 95, l: 93, c: 94.4, v: 521000 },
+      { t: Date.UTC(2026, 10, 20), o: 80, h: 82, l: 79, c: 79.24, v: 3510000 },
+      { t: Date.UTC(2026, 10, 23), o: 80, h: 83, l: 80, c: 81.48, v: 2100000 },
+    ];
+    mockState.splitsApplied = [sndKSplit];
+
+    const { container } = render(
+      <ExpandedChartModal symbol="SNDK" quote={quote} onClose={() => {}} />,
+    );
+
+    expect(screen.getByText('8:1 SPLIT')).toBeTruthy();
+    expect(screen.getByText('20 Nov 2026')).toBeTruthy();
+    expect(container.querySelector('.recharts-reference-line')).not.toBeNull();
+    expect(container.textContent).toContain('past 1 year');
+    // Gap detection scans 1-minute candles (~98k rows over 365 days);
+    // the daily-bar ranges skip it.
+    expect(stockService.getSymbolGaps).not.toHaveBeenCalled();
+  });
 });

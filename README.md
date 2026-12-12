@@ -23,10 +23,10 @@ A real-time AI stock monitoring web application featuring dark theme UI, histori
 - **Smart Refresh**: Auto-refresh every 15 seconds with intelligent caching
 
 ### Historical Charts
-- **Multiple Time Ranges**: 1D (5m resolution), 7D (30m resolution), 30D (1h resolution), 3M/6M (daily bars)
-- **Granular Data**: Up to 78 data points for 1D, ~91 for 7D, ~195 for 30D, ~63 for 3M, ~126 for 6M
+- **Multiple Time Ranges**: 1D (5m resolution), 7D (30m resolution), 30D (1h resolution), 3M/6M/1Y (daily bars)
+- **Granular Data**: Up to 78 data points for 1D, ~91 for 7D, ~195 for 30D, ~63 for 3M, ~126 for 6M, ~252 for 1Y
 - **Interactive Charts**: Click any stock card to view expanded chart modal
-- **Data Collection Progress**: Visual progress bar showing: Data → Today → 7 Days → 30 Days → 3 Mo → 6 Mo
+- **Data Collection Progress**: Visual progress bar showing: Data → Today → 7 Days → 30 Days → 3 Mo → 6 Mo → 1 Yr
 
 ### Category Performance
 - **Sector Grouping**: AI Chips, Semiconductors, AI Software, Tech Giants
@@ -193,7 +193,7 @@ AIPulse/
 |----------|--------|-------------|
 | `/api/stocks` | GET | Get all tracked stocks with quotes |
 | `/api/stocks/:symbol` | GET | Get specific stock quote |
-| `/api/stocks/:symbol/history` | GET | Get historical candles (1d/7d/30d/90d/180d ranges) |
+| `/api/stocks/:symbol/history` | GET | Get historical candles (1d/7d/30d/90d/180d/365d ranges) |
 | `/api/profile/:symbol` | GET | Get company profile |
 | `/api/health` | GET | Health check with data stats |
 | `/api/rate-limit` | GET | Current API rate limit status |
@@ -220,9 +220,10 @@ GET /api/stocks/NVDA/history?range=7d
 # Get 30D view (defaults to 1h)
 GET /api/stocks/NVDA/history?range=30d
 
-# Get 3M / 6M views (default to daily bars)
+# Get 3M / 6M / 1Y views (default to daily bars)
 GET /api/stocks/NVDA/history?range=90d
 GET /api/stocks/NVDA/history?range=180d
+GET /api/stocks/NVDA/history?range=365d
 ```
 
 ## WebSocket Protocol
@@ -417,7 +418,7 @@ VITE_WS_URL=ws://localhost:3001/ws
 - 1D: 5m gives ~78 points (smooth intraday)
 - 7D: 30m gives ~91 points (daily detail)
 - 30D: 1h gives ~195 points (trend clarity)
-- 3M/6M: daily bars give ~63/~126 points (the natural resolution at that horizon, built from hourly rows)
+- 3M/6M/1Y: daily bars give ~63/~126/~252 points (the natural resolution at that horizon, built from hourly rows)
 
 ### Why Trading Days Not Calendar Days?
 - Markets only open 6.5 hours/day

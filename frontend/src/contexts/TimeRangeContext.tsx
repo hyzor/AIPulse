@@ -15,6 +15,7 @@ interface DataAvailabilityInfo {
   hasEnoughDataFor30D: boolean;
   hasEnoughDataFor3M: boolean;
   hasEnoughDataFor6M: boolean;
+  hasEnoughDataFor1Y: boolean;
   warning: string | null;
 }
 
@@ -83,6 +84,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     hasEnoughDataFor30D: false,
     hasEnoughDataFor3M: false,
     hasEnoughDataFor6M: false,
+    hasEnoughDataFor1Y: false,
     warning: null,
   });
 
@@ -128,6 +130,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
           hasEnoughDataFor30D: tradingDays >= REQUIRED_TRADING_DAYS['30d'],
           hasEnoughDataFor3M: tradingDays >= REQUIRED_TRADING_DAYS['90d'],
           hasEnoughDataFor6M: tradingDays >= REQUIRED_TRADING_DAYS['180d'],
+          hasEnoughDataFor1Y: tradingDays >= REQUIRED_TRADING_DAYS['365d'],
         }));
       }
     } catch (err) {

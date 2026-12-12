@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useMarketStatus } from '../contexts/MarketStatusContext';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { STOCK_DISPLAY_NAMES, STOCK_CATEGORIES } from '../types';
+import { getLastPeriodLabel, getPeriodLabel as getSharedPeriodLabel } from '../utils/timeRange';
 
 import type { StockQuote } from '../types';
 
@@ -129,7 +130,7 @@ export function TopPerformers({ stocks, variant = 'default' }: TopPerformersProp
         change = currentChange;
         currentPrice = currentCurrentPrice;
       } else {
-        // Use historical data for 7d/30d performance
+        // Use historical data for longer-range performance
         const data = historicalData[symbol]?.[timeRange]?.candles;
         if (data && data.length >= 2) {
           const firstCandle = data[0];
@@ -175,21 +176,20 @@ export function TopPerformers({ stocks, variant = 'default' }: TopPerformersProp
     return `${sign}$${value.toFixed(2)}`;
   };
 
-  const getPeriodLabel = (range: typeof timeRange): string => {
-    switch (range) {
-      case '1d': return marketIsOpen ? 'Today' : getLastTradingDate();
-      case '7d': return '7 Days';
-      case '30d': return '30 Days';
-      default: return 'Today';
-    }
-  };
+  const getPeriodLabel = (range: typeof timeRange): string => (
+    range === '1d'
+      ? (marketIsOpen ? 'Today' : getLastTradingDate())
+      : getSharedPeriodLabel(range)
+  );
 
   const periodLabel = getPeriodLabel(timeRange);
 
   const timeRangeOptions: { value: typeof timeRange; label: string }[] = [
     { value: '1d', label: marketIsOpen ? 'Today (Live)' : 'Previous Close' },
-    { value: '7d', label: 'Last 7 Days' },
-    { value: '30d', label: 'Last 30 Days' },
+    { value: '7d', label: getLastPeriodLabel('7d') },
+    { value: '30d', label: getLastPeriodLabel('30d') },
+    { value: '90d', label: getLastPeriodLabel('90d') },
+    { value: '180d', label: getLastPeriodLabel('180d') },
   ];
 
   const renderPerformer = (performer: Performer, rank: number, isGainer: boolean) => (

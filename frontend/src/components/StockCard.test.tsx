@@ -35,7 +35,7 @@ afterEach(() => {
   cleanup();
 });
 
-// 1D change vs previous close (100 -> 110) is +10.00%. The 7D/30D window
+// 1D change vs previous close (100 -> 110) is +10.00%. The longer-range window
 // below opens at 50, so the period change to the same $110 price is +120.00%.
 const quote: StockQuote = {
   symbol: 'NVDA',
@@ -66,7 +66,12 @@ describe('StockCard period change', () => {
     expect(screen.queryByText('+120.00%')).toBeNull();
   });
 
-  it.each(['7d', '30d'] as TimeRange[])('shows the period change on %s', (timeRange) => {
+  it.each([
+    ['7d', 'past 7 days'],
+    ['30d', 'past 30 days'],
+    ['90d', 'past 3 months'],
+    ['180d', 'past 6 months'],
+  ] as [TimeRange, string][])('shows the period change on %s', (timeRange, label) => {
     mockState.timeRange = timeRange;
     mockState.candles = periodCandles;
 
@@ -74,7 +79,7 @@ describe('StockCard period change', () => {
 
     expect(screen.getByText('+120.00%')).toBeTruthy();
     expect(container.textContent).toContain('+$60.00');
-    expect(container.textContent).toContain(timeRange === '7d' ? 'past 7 days' : 'past 30 days');
+    expect(container.textContent).toContain(label);
     expect(screen.queryByText('+10.00%')).toBeNull();
   });
 

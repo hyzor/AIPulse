@@ -179,7 +179,7 @@ function AppContent({ realtimeQuotes, isConnected, wsError, subscribe }: {
         rateLimit={rateLimit}
       />
 
-      {/* Data availability warning for 7D/30D views */}
+      {/* Data availability warning for longer-range views */}
       {timeRange !== '1d' && dataAvailability.warning && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-2">
           <div className="flex items-center gap-2 py-2 px-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">

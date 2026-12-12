@@ -107,7 +107,7 @@ export interface TodayStatus {
 }
 
 // Time range options
-export type TimeRange = '1d' | '7d' | '30d';
+export type TimeRange = '1d' | '7d' | '30d' | '90d' | '180d';
 
 // Historical data state for a symbol
 export interface SymbolHistoryState {

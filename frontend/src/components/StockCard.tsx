@@ -10,6 +10,7 @@ import { useMarketStatus } from '../contexts/MarketStatusContext';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { STOCK_DISPLAY_NAMES, STOCK_CATEGORIES, STOCK_COUNTRIES } from '../types';
 import { formatCurrency, formatChange, getChangeColor, getChangeBgColor, getChangeLabel, getExchangeForSymbol, formatRelativeTime, calculatePeriodChange } from '../utils/format';
+import { getPastPeriodLabel } from '../utils/timeRange';
 
 import type { StockQuote, EarningsEvent } from '../types';
 
@@ -45,7 +46,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
     ? chartPrice
     : quote.currentPrice;
 
-  // 1D change is vs previous close; 7D/30D change is vs the first candle's
+  // 1D change is vs previous close; longer-range change is vs the first candle's
   // open in the displayed window. Fall back to previous close while the
   // longer-range candles are still loading (fewer than two available).
   const periodChange = timeRange === '1d' ? null : calculatePeriodChange(candles, displayPrice);
@@ -53,10 +54,10 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
   const displayChange = displayPrice - referencePrice;
   const displayChangePercent = referencePrice > 0 ? (displayChange / referencePrice) * 100 : 0;
   const displayIsPositive = displayChange >= 0;
-  const periodLabel = timeRange === '7d' ? 'past 7 days' : 'past 30 days';
+  const periodLabel = getPastPeriodLabel(timeRange);
   const firstCandle = candles[0];
   const changeTooltip = periodChange && firstCandle
-    ? `Change since ${new Date(firstCandle.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} open (${formatCurrency(referencePrice)}): ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`
+    ? `Change since ${new Date(firstCandle.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...((timeRange === '90d' || timeRange === '180d') ? { timeZone: 'UTC' } : {}) })} open (${formatCurrency(referencePrice)}): ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`
     : `Change from previous close: ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`;
 
   // Find category for this stock

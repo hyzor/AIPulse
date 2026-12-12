@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useMarketStatus } from '../contexts/MarketStatusContext';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { STOCK_CATEGORIES, TRACKED_STOCKS } from '../types';
+import { getLastPeriodLabel, getPeriodLabel as getSharedPeriodLabel } from '../utils/timeRange';
 
 import type { StockQuote, TimeRange } from '../types';
 
@@ -102,16 +103,10 @@ function getLastTradingDate(): string {
 }
 
 function getPeriodLabel(timeRange: TimeRange, marketIsOpen: boolean): string {
-  switch (timeRange) {
-    case '1d':
-      return marketIsOpen ? 'Today' : getLastTradingDate();
-    case '7d':
-      return '7 Days';
-    case '30d':
-      return '30 Days';
-    default:
-      return 'Today';
+  if (timeRange === '1d') {
+    return marketIsOpen ? 'Today' : getLastTradingDate();
   }
+  return getSharedPeriodLabel(timeRange);
 }
 
 export function CategoryPerformance({ stocks, variant = 'default' }: CategoryPerformanceProps) {
@@ -184,7 +179,7 @@ export function CategoryPerformance({ stocks, variant = 'default' }: CategoryPer
           ({ change, currentPrice } = quote);
         }
       } else {
-        // Use historical data for 7d/30d
+        // Use historical data for the longer ranges
         const histChange = historicalChanges.get(symbol);
         if (histChange) {
           ({ change } = histChange);
@@ -270,8 +265,10 @@ export function CategoryPerformance({ stocks, variant = 'default' }: CategoryPer
 
   const timeRangeOptions: { value: TimeRange; label: string }[] = [
     { value: '1d', label: marketIsOpen ? 'Today (Live)' : 'Previous Close' },
-    { value: '7d', label: 'Last 7 Days' },
-    { value: '30d', label: 'Last 30 Days' },
+    { value: '7d', label: getLastPeriodLabel('7d') },
+    { value: '30d', label: getLastPeriodLabel('30d') },
+    { value: '90d', label: getLastPeriodLabel('90d') },
+    { value: '180d', label: getLastPeriodLabel('180d') },
   ];
 
   const headerSection = (

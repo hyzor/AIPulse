@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { ExpandedChartModal } from './ExpandedChartModal';
+import { stockService } from '../services/stockService';
 
 import type { CandleData, SplitMeta, StockQuote, TimeRange } from '../types';
 import type * as RechartsModule from 'recharts';
@@ -148,5 +149,29 @@ describe('ExpandedChartModal split markers', () => {
     // interval 38 -> ticks at indices 0, 39, 78, 117, 156: five labels,
     // not ~195.
     expect(ticks.length).toBe(5);
+  });
+
+  it('renders the split marker and 6-month caption on the 6M daily-bar view, without a gap scan', () => {
+    vi.mocked(stockService.getSymbolGaps).mockClear();
+    mockState.timeRange = '180d';
+    // Daily bars at UTC midnight around the ex-date, as the 6M view
+    // serves them (19/20/23 Nov 2026).
+    mockState.candles = [
+      { t: Date.UTC(2026, 10, 19), o: 94.4, h: 95, l: 93, c: 94.4, v: 521000 },
+      { t: Date.UTC(2026, 10, 20), o: 80, h: 82, l: 79, c: 79.24, v: 3510000 },
+      { t: Date.UTC(2026, 10, 23), o: 80, h: 83, l: 80, c: 81.48, v: 2100000 },
+    ];
+    mockState.splitsApplied = [sndKSplit];
+
+    const { container } = render(
+      <ExpandedChartModal symbol="SNDK" quote={quote} onClose={() => {}} />,
+    );
+
+    expect(screen.getByText('8:1 SPLIT')).toBeTruthy();
+    expect(screen.getByText('20 Nov 2026')).toBeTruthy();
+    expect(container.querySelector('.recharts-reference-line')).not.toBeNull();
+    expect(container.textContent).toContain('past 6 months');
+    // Gap detection scans 1-minute candles; the daily-bar ranges skip it.
+    expect(stockService.getSymbolGaps).not.toHaveBeenCalled();
   });
 });

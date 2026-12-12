@@ -247,4 +247,37 @@ describe('GET /api/stocks/:symbol/history split adjustment', () => {
     expect(candles[2].c / candles[1].c - 1).toBeCloseTo(0.006, 2);
     expect(body.meta.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
   });
+
+  it.each([
+    ['90d', 90],
+    ['180d', 180],
+  ])('defaults %s to daily bars over a %i-day window, split-adjusted', async (range, days) => {
+    // No explicit resolution: the 3M/6M ranges must pick '1d' themselves
+    // (180d previously fell through to the '1h' default). The stored
+    // history here is only the November hourly rows — far shorter than
+    // the window — which must degrade gracefully: serve what exists.
+    mockDbGetCandles.mockResolvedValue(sndks1h());
+    mockGetSplits.mockResolvedValue([SNDK_SPLIT]);
+
+    const { status, body } = await getHistory(`range=${range}&now=1797028800000`);
+
+    expect(status).toBe(200);
+    expect(body.success).toBe(true);
+    expect(body.data.resolution).toBe('1d');
+    // Daily bars are generated from 1h rows, never the native 1d aggregates.
+    expect(mockDbGetCandles).toHaveBeenCalledWith('SNDK', expect.any(Date), expect.any(Date), '1h');
+    // The window is exactly the range length, ending at the client time.
+    const from = new Date(body.data.from as string).getTime();
+    const to = new Date(body.data.to as string).getTime();
+    expect(to).toBe(1797028800000);
+    expect(to - from).toBe(days * 24 * 60 * 60 * 1000);
+    // The November rows aggregate to three daily bars; the ex-date bar
+    // (20 Nov, UTC-midnight bucket) is not divided a second time.
+    const candles = body.data.candles as Array<{ t: number; c: number; v: number }>;
+    expect(candles).toHaveLength(3);
+    expect(candles[1].t).toBe(Date.UTC(2026, 10, 20));
+    expect(candles[0].c).toBeCloseTo(93.31, 2);
+    expect(candles[1].c).toBeCloseTo(80.98, 2);
+    expect(body.meta.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
+  });
 });

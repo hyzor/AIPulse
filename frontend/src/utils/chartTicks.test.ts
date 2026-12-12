@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { getXAxisTickInterval } from './chartTicks';
+import { formatXAxisTick, getXAxisTickInterval } from './chartTicks';
 
 describe('getXAxisTickInterval', () => {
   it('thins a 30-day view (1h, ~195 points) to about weekly ticks', () => {
@@ -25,5 +25,36 @@ describe('getXAxisTickInterval', () => {
 
   it('thins just above the target instead of showing all', () => {
     expect(getXAxisTickInterval(6, '30d')).toBe(1);
+  });
+
+  it('thins a 3-month view (daily bars, ~63 points) to about fortnightly ticks', () => {
+    // Every 11th daily bar ≈ 15 calendar days apart, six labels.
+    expect(getXAxisTickInterval(63, '90d')).toBe(10);
+  });
+
+  it('thins a 6-month view (daily bars, ~126 points) to about monthly ticks', () => {
+    // Every 21st daily bar ≈ a calendar month apart, six labels.
+    expect(getXAxisTickInterval(126, '180d')).toBe(20);
+  });
+
+  it('shows every tick on short 3M/6M windows (history still building)', () => {
+    expect(getXAxisTickInterval(6, '90d')).toBe(0);
+    expect(getXAxisTickInterval(6, '180d')).toBe(0);
+  });
+});
+
+describe('formatXAxisTick', () => {
+  // Daily bars are timestamped at UTC midnight.
+  const JUN_15 = Date.UTC(2026, 5, 15);
+  const NOV_20 = Date.UTC(2026, 10, 20);
+
+  it('labels 3M ticks with month and day, in UTC', () => {
+    expect(formatXAxisTick(JUN_15, '90d')).toBe('Jun 15');
+    expect(formatXAxisTick(NOV_20, '90d')).toBe('Nov 20');
+  });
+
+  it('labels 6M ticks with month and year, in UTC', () => {
+    expect(formatXAxisTick(JUN_15, '180d')).toBe('Jun 2026');
+    expect(formatXAxisTick(Date.UTC(2027, 0, 4), '180d')).toBe('Jan 2027');
   });
 });

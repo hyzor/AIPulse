@@ -18,9 +18,10 @@ import { Tooltip as InfoTooltip } from './Tooltip';
 import { useTimeRange } from '../contexts/TimeRangeContext';
 import { stockService } from '../services/stockService';
 import { STOCK_DISPLAY_NAMES } from '../types';
-import { getXAxisTickInterval } from '../utils/chartTicks';
+import { formatXAxisTick, getXAxisTickInterval } from '../utils/chartTicks';
 import { formatCurrency, calculatePeriodChange } from '../utils/format';
 import { getSplitMarkers } from '../utils/splitMarkers';
+import { getPastPeriodLabel } from '../utils/timeRange';
 
 import type { StockQuote, GapDetectionResult } from '../types';
 import type { SplitMarker } from '../utils/splitMarkers';
@@ -95,8 +96,12 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
   // - 7D (30m resolution): 30 min threshold catches missed 30m buckets
   // - 30D (1h resolution): 60 min threshold catches missed hourly buckets
   // Small 4-5 min gaps are normal collection timing variance and are filtered out.
+  // 3M/6M skip the check: gap detection scans 1-minute candles, so a
+  // 90/180-day scan would pull ~25k/~49k rows to annotate daily bars —
+  // the opposite of what those ranges are for. Collection gaps still
+  // surface on the intraday ranges and in DataCollectionStatus.
   useEffect(() => {
-    if (!symbol) {
+    if (!symbol || timeRange === '90d' || timeRange === '180d') {
       setGapData(null);
       return;
     }
@@ -119,19 +124,30 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
   const chartData = useMemo<ChartPoint[]>(() => {
     if (!candles || candles.length === 0) { return []; }
 
+    const isDailyBarRange = timeRange === '90d' || timeRange === '180d';
     return candles.map((candle) => ({
       t: candle.t,
       c: candle.c,
-      formattedTime: new Date(candle.t).toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
+      // Daily bars are timestamped at UTC midnight; show their date in
+      // UTC (with the year, as 6M can span a year boundary), not a
+      // misleading local time-of-day.
+      formattedTime: isDailyBarRange
+        ? new Date(candle.t).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })
+        : new Date(candle.t).toLocaleString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }),
       formattedPrice: `$${candle.c.toFixed(2)}`,
     }));
-  }, [candles]);
+  }, [candles, timeRange]);
 
   // Split markers: one prominent labelled line per split in view, from the
   // splits the backend adjusted these candles for (history meta). Markers
@@ -187,7 +203,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
   };
 
   // Header/stats change follows the selected range: 1D vs previous close
-  // (the quote), 7D/30D vs the first candle's open in the chart window.
+  // (the quote), longer ranges vs the first candle's open in the window.
   const periodChange = timeRange === '1d' ? null : calculatePeriodChange(candles, quote.currentPrice);
   const displayChange = periodChange?.change ?? quote.change;
   const displayChangePercent = periodChange?.changePercent ?? quote.changePercent;
@@ -231,7 +247,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
               </span>
               {periodChange && (
                 <span className="text-sm text-gray-400">
-                  {timeRange === '7d' ? 'past 7 days' : 'past 30 days'}
+                  {getPastPeriodLabel(timeRange)}
                 </span>
               )}
             </div>
@@ -348,12 +364,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                         <XAxis
                           dataKey="t"
                           interval={getXAxisTickInterval(chartData.length, timeRange)}
-                          tickFormatter={(value) => {
-                            const date = new Date(value);
-                            return timeRange === '30d'
-                              ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-                              : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit' });
-                          }}
+                          tickFormatter={(value) => formatXAxisTick(value, timeRange)}
                           stroke="#6b7280"
                           fontSize={12}
                           tickLine={false}

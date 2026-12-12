@@ -281,3 +281,80 @@ describe('GET /api/stocks/:symbol/history split adjustment', () => {
     expect(body.meta.splitsApplied).toEqual([{ date: '2026-11-20', fromFactor: 1, toFactor: 8 }]);
   });
 });
+
+describe('GET /api/stocks/:symbol/history Redis merge window', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDbGetDataRange.mockResolvedValue({ oldest: new Date('2026-11-17'), newest: new Date('2026-11-20') });
+    mockRedisGetCandles.mockResolvedValue([]);
+    mockRedisGetConnectionStatus.mockReturnValue(true);
+    mockFinnhubGetRateLimitStatus.mockReturnValue({ callsRemaining: 50 });
+    mockFinnhubIsConfigured.mockReturnValue(false);
+    mockGetSplits.mockResolvedValue([]);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('queries Redis only from the last DB candle, not the whole window (180d)', async () => {
+    // DB tail at 23 Nov 20:00Z (last sndks1h row); Redis retains 7 days
+    // of 1m candles, so the old whole-window query fetched ~1,950
+    // members/symbol and the merge discarded everything at or before
+    // this timestamp anyway.
+    const dbLatest = Date.parse('2026-11-23T20:00:00Z');
+    mockDbGetCandles.mockResolvedValue(sndks1h());
+    mockRedisGetCandles.mockResolvedValue([
+      // At dbLatest: excluded by the merge filter, as before.
+      { time: dbLatest, symbol: 'SNDK', open: 1, high: 1, low: 1, close: 1, volume: 1, source: 'api' },
+      // Newer than DB: merged in.
+      { time: dbLatest + 60_000, symbol: 'SNDK', open: 82, high: 83, low: 81, close: 82.5, volume: 500, source: 'api' },
+    ]);
+
+    const { status, body } = await getHistory('range=180d&now=1797028800000');
+
+    expect(status).toBe(200);
+    expect(mockRedisGetCandles).toHaveBeenCalledWith('SNDK', dbLatest, 1797028800000);
+    const candles = body.data.candles as Array<{ t: number; c: number }>;
+    // The newer Redis minute lands in the 23 Nov daily bucket and sets
+    // its close; the at-dbLatest member (close 1) never appears.
+    const nov23 = candles.find((c) => c.t === Date.UTC(2026, 10, 23));
+    expect(nov23?.c).toBe(82.5);
+    expect(body.meta.redisAugmented).toBe(true);
+  });
+
+  it('queries the full window from Redis when the DB has no candles', async () => {
+    mockDbGetCandles.mockResolvedValue([]);
+    const redisTime = Date.parse('2026-12-11T15:00:00Z');
+    mockRedisGetCandles.mockResolvedValue([
+      { time: redisTime, symbol: 'SNDK', open: 82, high: 83, low: 81, close: 82.5, volume: 500, source: 'api' },
+    ]);
+
+    const { status, body } = await getHistory('range=180d&now=1797028800000');
+
+    expect(status).toBe(200);
+    const from = 1797028800000 - 180 * 24 * 60 * 60 * 1000;
+    expect(mockRedisGetCandles).toHaveBeenCalledWith('SNDK', from, 1797028800000);
+    expect(body.data.candles).toHaveLength(1);
+    expect(body.data.candles[0].c).toBe(82.5);
+  });
+
+  it('runs the data-range lookup in parallel with the candle query', async () => {
+    let resolveDataRange: ((_value: { oldest: Date; newest: Date }) => void) | undefined;
+    mockDbGetDataRange.mockImplementation(() => new Promise((resolve) => { resolveDataRange = resolve; }));
+    mockDbGetCandles.mockResolvedValue(sndks1h());
+
+    const pending = getHistory('range=180d&now=1797028800000');
+    // The candle query must start while getDataRange is still pending —
+    // serial awaits were two DB roundtrips per request.
+    await vi.waitFor(() => { expect(mockDbGetCandles).toHaveBeenCalled(); });
+    resolveDataRange?.({ oldest: new Date('2026-11-17'), newest: new Date('2026-11-20') });
+
+    const { status, body } = await pending;
+    expect(status).toBe(200);
+    expect(body.meta.dbRange.oldest).toBe('2026-11-17T00:00:00.000Z');
+  });
+});

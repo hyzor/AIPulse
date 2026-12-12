@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import {
   AreaChart,
   Area,
@@ -21,11 +21,27 @@ interface MiniAreaChartProps {
 interface ChartPoint {
   t: number;
   c: number;
-  formattedTime: string;
-  formattedPrice: string;
 }
 
-export function MiniAreaChart({
+// One shared formatter: constructing Intl machinery per point via
+// toLocaleString cost ~12ms per card at 30d (195 points) on every data
+// change, for text only the hover tooltip ever shows. Format lazily in
+// the tooltip instead — one point, on hover.
+const tooltipTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+// Memoised: every historicalData update re-renders all 30 cards (each
+// symbol appears in All Stocks and its category grid), but a card's
+// candles array only changes identity when its own symbol's fetch
+// completes — so memo keeps the other 29 Recharts trees out of each
+// completion render. (StockCard itself can't be memoised usefully: it
+// consumes TimeRangeContext, which bypasses memo.)
+export const MiniAreaChart = memo(function MiniAreaChart({
   data,
   symbol,
   width: _width,
@@ -33,19 +49,7 @@ export function MiniAreaChart({
 }: MiniAreaChartProps) {
   const chartData = useMemo<ChartPoint[]>(() => {
     if (!data || data.length === 0) { return []; }
-
-    return data.map((candle) => ({
-      t: candle.t,
-      c: candle.c,
-      formattedTime: new Date(candle.t).toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }),
-      formattedPrice: `$${candle.c.toFixed(2)}`,
-    }));
+    return data.map((candle) => ({ t: candle.t, c: candle.c }));
   }, [data]);
 
   const trend = useMemo(() => {
@@ -92,10 +96,10 @@ export function MiniAreaChart({
                 return (
                   <div className="bg-dark-800 px-3 py-2 rounded-lg border border-neon-blue shadow-lg">
                     <div className="text-white font-bold text-sm">
-                      {point.formattedPrice}
+                      ${point.c.toFixed(2)}
                     </div>
                     <div className="text-gray-400 text-xs">
-                      {point.formattedTime}
+                      {tooltipTimeFormatter.format(point.t)}
                     </div>
                   </div>
                 );
@@ -110,10 +114,12 @@ export function MiniAreaChart({
             strokeWidth={2}
             fill={`url(#${gradientId})`}
             isAnimationActive={true}
-            animationDuration={1000}
+            // 300ms, not 1000ms: 30 mini charts animating for a full
+            // second after every range change reads as loading time.
+            animationDuration={300}
           />
         </AreaChart>
       </ResponsiveContainer>
     </div>
   );
-}
+});

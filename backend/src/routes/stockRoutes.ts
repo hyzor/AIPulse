@@ -358,24 +358,30 @@ router.get('/stocks/:symbol/history', async (req, res) => {
   const dbResolution = resolution === '1d' ? '1h' : resolution;
 
   try {
-    // Check what data range we have in DB
-    const dataRange = await databaseService.getDataRange(uppercaseSymbol);
-
-    // Fetch from database first
+    // Fetch from database first. The data-range lookup (reported in
+    // meta.dbRange) is independent of the candle query, so run them in
+    // parallel instead of paying two serial DB roundtrips per request —
+    // a range change is 15 of these at once.
     // Use smooth query for 1D view with 1h resolution: hourly data with current price appended
-    let dbCandles: Awaited<ReturnType<typeof databaseService.getCandles>>;
-    if (range === '1d' && resolution === '1h') {
-      // Smooth: 1h aggregates with latest real-time price (no jagged minute data)
-      dbCandles = await databaseService.getSmooth1DCandles(uppercaseSymbol, from, to);
-    } else if (isGeneratedResolution) {
-      // For generated resolutions (5m, 10m, 30m, 4h), fetch 1m first
-      // We'll merge with Redis and aggregate in JS for fresh data
-      dbCandles = await databaseService.getCandles(uppercaseSymbol, from, to, '1m');
-    } else {
+    const fetchDbCandles = (): Promise<Awaited<ReturnType<typeof databaseService.getCandles>>> => {
+      if (range === '1d' && resolution === '1h') {
+        // Smooth: 1h aggregates with latest real-time price (no jagged minute data)
+        return databaseService.getSmooth1DCandles(uppercaseSymbol, from, to);
+      }
+      if (isGeneratedResolution) {
+        // For generated resolutions (5m, 10m, 30m, 4h), fetch 1m first
+        // We'll merge with Redis and aggregate in JS for fresh data
+        return databaseService.getCandles(uppercaseSymbol, from, to, '1m');
+      }
       // '1h' fetches the hourly aggregates; '1d' fetches 1h too (see
       // dbResolution above) and is aggregated to days after adjustment.
-      dbCandles = await databaseService.getCandles(uppercaseSymbol, from, to, dbResolution);
-    }
+      return databaseService.getCandles(uppercaseSymbol, from, to, dbResolution);
+    };
+    const [dataRange, initialDbCandles] = await Promise.all([
+      databaseService.getDataRange(uppercaseSymbol),
+      fetchDbCandles(),
+    ]);
+    let dbCandles = initialDbCandles;
 
     // If no data in DB and Finnhub is configured, fetch from API
     // BUT: Only fetch if rate limit allows (save calls for real-time data)
@@ -448,11 +454,19 @@ router.get('/stocks/:symbol/history', async (req, res) => {
     // This ensures charts show the most recent data (Redis is updated every 30s, DB every 5min)
     const dbLatest = dbCandles.length > 0 ? dbCandles[dbCandles.length - 1].time.getTime() : 0;
 
-    // Fetch from Redis for the time range (if Redis has data newer than DB)
+    // Fetch from Redis only the tail the merge below can actually use:
+    // candles newer than the last DB candle. Querying the whole window
+    // pulled up to 7 days of 1m members (~1,950/symbol, each JSON.parse'd
+    // in redisService.getCandles) and then discarded all but a handful.
+    // Starting at dbLatest is behaviour-identical — the merge filter
+    // (rc.time > dbLatest) already enforces exactly this cut — and with
+    // no DB candles dbLatest is 0, so the full window is queried as
+    // before.
     let redisCandles: RedisCandle[] = [];
     if (redisService.getConnectionStatus()) {
       try {
-        redisCandles = await redisService.getCandles(uppercaseSymbol, from.getTime(), to.getTime());
+        const redisFrom = Math.max(from.getTime(), dbLatest);
+        redisCandles = await redisService.getCandles(uppercaseSymbol, redisFrom, to.getTime());
       } catch (err) {
         logger.info(`[API] Redis fetch failed for ${uppercaseSymbol}:`, err);
       }

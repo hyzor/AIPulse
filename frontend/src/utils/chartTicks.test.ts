@@ -37,9 +37,16 @@ describe('getXAxisTickInterval', () => {
     expect(getXAxisTickInterval(126, '180d')).toBe(20);
   });
 
-  it('shows every tick on short 3M/6M windows (history still building)', () => {
+  it('thins a 1-year view (daily bars, ~252 points) to about bimonthly ticks', () => {
+    // Same six-label target as 6M: every 42nd daily bar ≈ two calendar
+    // months apart.
+    expect(getXAxisTickInterval(252, '365d')).toBe(41);
+  });
+
+  it('shows every tick on short 3M/6M/1Y windows (history still building)', () => {
     expect(getXAxisTickInterval(6, '90d')).toBe(0);
     expect(getXAxisTickInterval(6, '180d')).toBe(0);
+    expect(getXAxisTickInterval(6, '365d')).toBe(0);
   });
 });
 
@@ -56,5 +63,13 @@ describe('formatXAxisTick', () => {
   it('labels 6M ticks with month and year, in UTC', () => {
     expect(formatXAxisTick(JUN_15, '180d')).toBe('Jun 2026');
     expect(formatXAxisTick(Date.UTC(2027, 0, 4), '180d')).toBe('Jan 2027');
+  });
+
+  it('labels 1Y ticks with month and year, in UTC, across the year boundary', () => {
+    // A 1Y window ending in December 2026 starts in December 2025, so
+    // the year is what tells the two Decembers apart.
+    expect(formatXAxisTick(Date.UTC(2025, 11, 15), '365d')).toBe('Dec 2025');
+    expect(formatXAxisTick(JUN_15, '365d')).toBe('Jun 2026');
+    expect(formatXAxisTick(NOV_20, '365d')).toBe('Nov 2026');
   });
 });

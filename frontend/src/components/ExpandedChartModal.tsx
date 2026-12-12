@@ -41,7 +41,7 @@ interface ChartPoint {
 // toLocaleString cost ~12ms at 30d for text only the hover tooltip
 // shows; format the single hovered point instead. Daily bars are
 // timestamped at UTC midnight, so their date is shown in UTC (with the
-// year, as 6M can span a year boundary), not a misleading local
+// year, as 6M/1Y can span a year boundary), not a misleading local
 // time-of-day.
 const tooltipDailyFormatter = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -114,12 +114,12 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
   // - 7D (30m resolution): 30 min threshold catches missed 30m buckets
   // - 30D (1h resolution): 60 min threshold catches missed hourly buckets
   // Small 4-5 min gaps are normal collection timing variance and are filtered out.
-  // 3M/6M skip the check: gap detection scans 1-minute candles, so a
-  // 90/180-day scan would pull ~25k/~49k rows to annotate daily bars —
-  // the opposite of what those ranges are for. Collection gaps still
-  // surface on the intraday ranges and in DataCollectionStatus.
+  // 3M/6M/1Y skip the check: gap detection scans 1-minute candles, so a
+  // 90/180/365-day scan would pull ~25k/~49k/~98k rows to annotate daily
+  // bars — the opposite of what those ranges are for. Collection gaps
+  // still surface on the intraday ranges and in DataCollectionStatus.
   useEffect(() => {
-    if (!symbol || timeRange === '90d' || timeRange === '180d') {
+    if (!symbol || timeRange === '90d' || timeRange === '180d' || timeRange === '365d') {
       setGapData(null);
       return;
     }
@@ -384,7 +384,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                                     ${point.c.toFixed(2)}
                                   </div>
                                   <div className="text-gray-400 text-sm">
-                                    {(timeRange === '90d' || timeRange === '180d'
+                                    {(timeRange === '90d' || timeRange === '180d' || timeRange === '365d'
                                       ? tooltipDailyFormatter
                                       : tooltipIntradayFormatter).format(point.t)}
                                   </div>

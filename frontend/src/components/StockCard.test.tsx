@@ -71,6 +71,7 @@ describe('StockCard period change', () => {
     ['30d', 'past 30 days'],
     ['90d', 'past 3 months'],
     ['180d', 'past 6 months'],
+    ['365d', 'past 1 year'],
   ] as [TimeRange, string][])('shows the period change on %s', (timeRange, label) => {
     mockState.timeRange = timeRange;
     mockState.candles = periodCandles;

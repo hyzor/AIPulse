@@ -190,6 +190,7 @@ export function TopPerformers({ stocks, variant = 'default' }: TopPerformersProp
     { value: '30d', label: getLastPeriodLabel('30d') },
     { value: '90d', label: getLastPeriodLabel('90d') },
     { value: '180d', label: getLastPeriodLabel('180d') },
+    { value: '365d', label: getLastPeriodLabel('365d') },
   ];
 
   const renderPerformer = (performer: Performer, rank: number, isGainer: boolean) => (

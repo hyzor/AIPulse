@@ -17,6 +17,7 @@ describe('time range labels', () => {
       '30d': '30D',
       '90d': '3M',
       '180d': '6M',
+      '365d': '1Y',
     });
   });
 
@@ -25,12 +26,15 @@ describe('time range labels', () => {
     expect(getPeriodLabel('30d')).toBe('30 Days');
     expect(getPeriodLabel('90d')).toBe('3 Months');
     expect(getPeriodLabel('180d')).toBe('6 Months');
+    expect(getPeriodLabel('365d')).toBe('1 Year');
     expect(getLastPeriodLabel('90d')).toBe('Last 3 Months');
     expect(getLastPeriodLabel('180d')).toBe('Last 6 Months');
+    expect(getLastPeriodLabel('365d')).toBe('Last 1 Year');
     expect(getPastPeriodLabel('7d')).toBe('past 7 days');
     expect(getPastPeriodLabel('30d')).toBe('past 30 days');
     expect(getPastPeriodLabel('90d')).toBe('past 3 months');
     expect(getPastPeriodLabel('180d')).toBe('past 6 months');
+    expect(getPastPeriodLabel('365d')).toBe('past 1 year');
   });
 });
 
@@ -64,10 +68,24 @@ describe('getDataAvailabilityWarning', () => {
     expect(getDataAvailabilityWarning('180d', 170)).toBeNull();
   });
 
+  it('warns on 1Y until ~252 trading days are stored', () => {
+    // Stored candles reach back to about April 2026, so in December 2026
+    // (~170 trading days) the 1Y window is legitimately not full yet —
+    // the warning shows and the chart serves what exists. It clears
+    // once a full year of sessions (~252) is stored, around April 2027.
+    expect(getDataAvailabilityWarning('365d', 170))
+      .toBe('Need 252 trading days of history. Currently have 170.');
+    expect(getDataAvailabilityWarning('365d', 251))
+      .toBe('Need 252 trading days of history. Currently have 251.');
+    expect(getDataAvailabilityWarning('365d', REQUIRED_TRADING_DAYS['365d'])).toBeNull();
+  });
+
   it('reports collection in progress when nothing is stored yet', () => {
     expect(getDataAvailabilityWarning('90d', 0))
       .toBe('Need 63 trading days of history. Data collection in progress.');
     expect(getDataAvailabilityWarning('180d', 0))
       .toBe('Need 126 trading days of history. Data collection in progress.');
+    expect(getDataAvailabilityWarning('365d', 0))
+      .toBe('Need 252 trading days of history. Data collection in progress.');
   });
 });

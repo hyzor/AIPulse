@@ -57,7 +57,7 @@ export function StockCard({ quote, isRealtime = false, earningsEvent, onClick }:
   const periodLabel = getPastPeriodLabel(timeRange);
   const firstCandle = candles[0];
   const changeTooltip = periodChange && firstCandle
-    ? `Change since ${new Date(firstCandle.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...((timeRange === '90d' || timeRange === '180d') ? { timeZone: 'UTC' } : {}) })} open (${formatCurrency(referencePrice)}): ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`
+    ? `Change since ${new Date(firstCandle.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...((timeRange === '90d' || timeRange === '180d' || timeRange === '365d') ? { timeZone: 'UTC' } : {}) })} open (${formatCurrency(referencePrice)}): ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`
     : `Change from previous close: ${displayChange >= 0 ? '+' : ''}${formatCurrency(displayChange)} (${formatChange(displayChangePercent)})`;
 
   // Find category for this stock

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { stockService } from '../services/stockService';
 import { TRACKED_STOCKS } from '../types';
@@ -18,12 +18,22 @@ interface DataAvailabilityInfo {
   warning: string | null;
 }
 
+export interface FetchHistoryOptions {
+  /**
+   * Bypass the freshness cache and always hit the network. Refresh paths
+   * (auto-refresh interval, visibility regain, WebSocket updates, manual
+   * refresh buttons) pass this; range-change callers don't, so switching
+   * back to a recently viewed range renders from cache instantly.
+   */
+  force?: boolean;
+}
+
 interface TimeRangeContextType {
   timeRange: TimeRange;
   setTimeRange: (_range: TimeRange) => void;
   historicalData: HistoricalDataCache;
-  fetchHistory: (_symbol: string) => Promise<void>;
-  fetchAllHistory: (_symbols: string[]) => Promise<void>;
+  fetchHistory: (_symbol: string, _options?: FetchHistoryOptions) => Promise<void>;
+  fetchAllHistory: (_symbols: string[], _options?: FetchHistoryOptions) => Promise<void>;
   getSymbolData: (_symbol: string) => SymbolHistoryState | undefined;
   isLoading: boolean;
   error: string | null;
@@ -33,6 +43,17 @@ interface TimeRangeContextType {
 }
 
 const TimeRangeContext = createContext<TimeRangeContextType | undefined>(undefined);
+
+/**
+ * How long a fetched symbol+range counts as fresh. Within this window a
+ * non-forced fetchHistory serves the cached candles with no network and
+ * no loading state, so toggling 30d -> 7d -> 30d is instant. The trade:
+ * the newest bar can be up to this old on a switch-back (the 1d
+ * auto-refresh cadence is already 60s, so this is no staler than the
+ * live view ever is). Refresh paths pass { force: true } and never see
+ * the cache.
+ */
+export const HISTORY_CACHE_TTL_MS = 60_000;
 
 interface TimeRangeProviderProps {
   children: ReactNode;
@@ -56,6 +77,18 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
   });
 
   const isLive = timeRange === '1d';
+
+  // In-flight history requests, keyed by `${symbol}:${range}`. The
+  // dashboard mounts five StockGrids (All Stocks + one per category) and
+  // CategoryPerformance, and every one of them calls fetchAllHistory on a
+  // range change — without dedupe that fired 45 history requests for 15
+  // symbols. Concurrent callers for the same symbol+range share one
+  // request (and one loading/completion state update) instead.
+  const inFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+  // When each symbol+range last fetched successfully, for the freshness
+  // cache. Written synchronously on success (deleted on error) so the
+  // check never depends on state having re-rendered yet.
+  const lastFetchedRef = useRef<Map<string, number>>(new Map());
 
   // Fetch data stats - only gets trading days, warning is calculated on demand
   const fetchDataStats = useCallback(async () => {
@@ -105,69 +138,110 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     setError(null);
   }, []);
 
-  const fetchHistory = useCallback(async (symbol: string) => {
-    try {
-      setHistoricalData((prev) => ({
-        ...prev,
-        [symbol]: {
-          ...prev[symbol],
-          [timeRange]: {
-            candles: prev[symbol]?.[timeRange]?.candles || [],
-            splitsApplied: prev[symbol]?.[timeRange]?.splitsApplied ?? [],
-            loading: true,
-            error: null,
-            lastUpdated: Date.now(),
-          },
-        },
-      }));
+  const isFresh = useCallback((symbol: string, range: TimeRange): boolean => {
+    const lastFetched = lastFetchedRef.current.get(`${symbol}:${range}`);
+    return lastFetched !== undefined && Date.now() - lastFetched < HISTORY_CACHE_TTL_MS;
+  }, []);
 
-      const data = await stockService.getHistory(symbol, timeRange);
+  const fetchHistory = useCallback((symbol: string, options?: FetchHistoryOptions): Promise<void> => {
+    const range = timeRange;
+    const key = `${symbol}:${range}`;
 
-      setHistoricalData((prev) => ({
-        ...prev,
-        [symbol]: {
-          ...prev[symbol],
-          [timeRange]: {
-            candles: data.candles,
-            splitsApplied: data.splitsApplied ?? [],
-            loading: false,
-            error: null,
-            lastUpdated: Date.now(),
-          },
-        },
-      }));
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to fetch history';
-      setHistoricalData((prev) => ({
-        ...prev,
-        [symbol]: {
-          ...prev[symbol],
-          [timeRange]: {
-            candles: prev[symbol]?.[timeRange]?.candles || [],
-            splitsApplied: prev[symbol]?.[timeRange]?.splitsApplied ?? [],
-            loading: false,
-            error: errorMessage,
-            lastUpdated: Date.now(),
-          },
-        },
-      }));
+    // Fresh cache: render what's already there — no network, and no
+    // loading state, so cards don't flash skeletons on a switch-back.
+    if (!options?.force && isFresh(symbol, range)) {
+      return Promise.resolve();
     }
-  }, [timeRange]);
 
-  const fetchAllHistory = useCallback(async (symbolsToFetch: string[]) => {
+    // Already fetching this symbol+range: share the request. This holds
+    // for forced callers too — the in-flight response is by definition
+    // as fresh as a new request would be.
+    const inFlight = inFlightRef.current.get(key);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const request = (async () => {
+      try {
+        setHistoricalData((prev) => ({
+          ...prev,
+          [symbol]: {
+            ...prev[symbol],
+            [range]: {
+              candles: prev[symbol]?.[range]?.candles || [],
+              splitsApplied: prev[symbol]?.[range]?.splitsApplied ?? [],
+              loading: true,
+              error: null,
+              lastUpdated: Date.now(),
+            },
+          },
+        }));
+
+        const data = await stockService.getHistory(symbol, range);
+        lastFetchedRef.current.set(key, Date.now());
+
+        setHistoricalData((prev) => ({
+          ...prev,
+          [symbol]: {
+            ...prev[symbol],
+            [range]: {
+              candles: data.candles,
+              splitsApplied: data.splitsApplied ?? [],
+              loading: false,
+              error: null,
+              lastUpdated: Date.now(),
+            },
+          },
+        }));
+      } catch (err) {
+        // Failures are never cached: the next caller retries the network.
+        lastFetchedRef.current.delete(key);
+        const errorMessage = err instanceof Error ? err.message : 'Failed to fetch history';
+        setHistoricalData((prev) => ({
+          ...prev,
+          [symbol]: {
+            ...prev[symbol],
+            [range]: {
+              candles: prev[symbol]?.[range]?.candles || [],
+              splitsApplied: prev[symbol]?.[range]?.splitsApplied ?? [],
+              loading: false,
+              error: errorMessage,
+              lastUpdated: Date.now(),
+            },
+          },
+        }));
+      } finally {
+        inFlightRef.current.delete(key);
+      }
+    })();
+
+    inFlightRef.current.set(key, request);
+    return request;
+  }, [timeRange, isFresh]);
+
+  const fetchAllHistory = useCallback(async (symbolsToFetch: string[], options?: FetchHistoryOptions) => {
     setSymbols(symbolsToFetch);
-    setIsLoading(true);
+    // Only show the loading state if something will actually hit the
+    // network; an all-cache-hit switch-back shouldn't flash a spinner.
+    const willFetch = options?.force
+      || symbolsToFetch.some((symbol) => !isFresh(symbol, timeRange)
+        && !inFlightRef.current.has(`${symbol}:${timeRange}`));
+    if (willFetch) {
+      setIsLoading(true);
+    }
     setError(null);
 
     try {
-      const promises = symbolsToFetch.map((symbol) => fetchHistory(symbol));
+      const promises = symbolsToFetch.map((symbol) => fetchHistory(symbol, options));
       await Promise.allSettled(promises);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch historical data');
     } finally {
-      setIsLoading(false);
+      if (willFetch) {
+        setIsLoading(false);
+      }
     }
-  }, [fetchHistory]);
+  }, [fetchHistory, isFresh, timeRange]);
 
   // Smart auto-refresh based on market hours
   useEffect(() => {
@@ -178,14 +252,14 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
         // Market open: refresh every 60s to match background collector
         logger.info('[TimeRange] Market open - refreshing every 60s');
         interval = setInterval(() => {
-          fetchAllHistory(symbols);
+          fetchAllHistory(symbols, { force: true });
         }, 60000);
       } else {
         // Market closed: refresh every 5 minutes (for stale data detection)
         // Continuous aggregates update hourly, so this catches new data
         logger.info('[TimeRange] Market closed - refreshing every 5min');
         interval = setInterval(() => {
-          fetchAllHistory(symbols);
+          fetchAllHistory(symbols, { force: true });
         }, 5 * 60 * 1000);
       }
 
@@ -211,7 +285,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
 
           if (hasStaleData) {
             logger.info('[TimeRange] Window visible with stale data, refreshing...');
-            fetchAllHistory(symbols);
+            fetchAllHistory(symbols, { force: true });
           }
         }
       };
@@ -247,7 +321,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     // Refresh all updated symbols
     if (symbolsToUpdate.length > 0) {
       logger.info(`[TimeRange] Refreshing ${symbolsToUpdate.length} updated symbols: ${symbolsToUpdate.join(', ')}`);
-      symbolsToUpdate.forEach((symbol) => { fetchHistory(symbol); });
+      symbolsToUpdate.forEach((symbol) => { fetchHistory(symbol, { force: true }); });
     }
   }, [historicalUpdates, timeRange, fetchHistory]);
 
@@ -258,7 +332,7 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
   const refreshData = useCallback(async () => {
     const symbols = Object.keys(historicalData);
     if (symbols.length > 0) {
-      await fetchAllHistory(symbols);
+      await fetchAllHistory(symbols, { force: true });
     }
   }, [fetchAllHistory, historicalData]);
 
@@ -269,25 +343,32 @@ export function TimeRangeProvider({ children, historicalUpdates }: TimeRangeProv
     [timeRange, dataAvailability.availableTradingDays],
   );
 
+  // Memoised so provider re-renders that change nothing consumers read
+  // (e.g. the 30s data-stats poll landing identical numbers) don't
+  // re-render every card on the dashboard.
+  const value = useMemo<TimeRangeContextType>(() => ({
+    timeRange,
+    setTimeRange,
+    historicalData,
+    fetchHistory,
+    fetchAllHistory,
+    getSymbolData,
+    isLoading,
+    error,
+    refreshData,
+    isLive,
+    dataAvailability: {
+      ...dataAvailability,
+      warning: getDataWarning(),
+    },
+  }), [
+    timeRange, setTimeRange, historicalData, fetchHistory, fetchAllHistory,
+    getSymbolData, isLoading, error, refreshData, isLive, dataAvailability,
+    getDataWarning,
+  ]);
+
   return (
-    <TimeRangeContext.Provider
-      value={{
-        timeRange,
-        setTimeRange,
-        historicalData,
-        fetchHistory,
-        fetchAllHistory,
-        getSymbolData,
-        isLoading,
-        error,
-        refreshData,
-        isLive,
-        dataAvailability: {
-          ...dataAvailability,
-          warning: getDataWarning(),
-        },
-      }}
-    >
+    <TimeRangeContext.Provider value={value}>
       {children}
     </TimeRangeContext.Provider>
   );

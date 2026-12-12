@@ -35,9 +35,27 @@ interface ExpandedChartModalProps {
 interface ChartPoint {
   t: number;
   c: number;
-  formattedTime: string;
-  formattedPrice: string;
 }
+
+// Shared tooltip formatters. Formatting every point up front via
+// toLocaleString cost ~12ms at 30d for text only the hover tooltip
+// shows; format the single hovered point instead. Daily bars are
+// timestamped at UTC midnight, so their date is shown in UTC (with the
+// year, as 6M can span a year boundary), not a misleading local
+// time-of-day.
+const tooltipDailyFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const tooltipIntradayFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 /**
  * Label chip for a split marker line. Recharts clones this element with
@@ -123,31 +141,8 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
 
   const chartData = useMemo<ChartPoint[]>(() => {
     if (!candles || candles.length === 0) { return []; }
-
-    const isDailyBarRange = timeRange === '90d' || timeRange === '180d';
-    return candles.map((candle) => ({
-      t: candle.t,
-      c: candle.c,
-      // Daily bars are timestamped at UTC midnight; show their date in
-      // UTC (with the year, as 6M can span a year boundary), not a
-      // misleading local time-of-day.
-      formattedTime: isDailyBarRange
-        ? new Date(candle.t).toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          timeZone: 'UTC',
-        })
-        : new Date(candle.t).toLocaleString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        }),
-      formattedPrice: `$${candle.c.toFixed(2)}`,
-    }));
-  }, [candles, timeRange]);
+    return candles.map((candle) => ({ t: candle.t, c: candle.c }));
+  }, [candles]);
 
   // Split markers: one prominent labelled line per split in view, from the
   // splits the backend adjusted these candles for (history meta). Markers
@@ -254,7 +249,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => fetchHistory(symbol)}
+              onClick={() => fetchHistory(symbol, { force: true })}
               className="p-2 rounded-lg hover:bg-dark-700 text-gray-400 hover:text-white transition-colors"
               title="Refresh data"
             >
@@ -330,7 +325,7 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                   <div className="h-full flex flex-col items-center justify-center">
                     <p className="text-gray-400 mb-4">Failed to load chart data</p>
                     <button
-                      onClick={() => fetchHistory(symbol)}
+                      onClick={() => fetchHistory(symbol, { force: true })}
                       className="px-4 py-2 bg-neon-blue text-dark-900 rounded-lg font-medium hover:bg-neon-blue/90 transition-colors"
                     >
                       Retry
@@ -386,10 +381,12 @@ export function ExpandedChartModal({ symbol, quote, onClose }: ExpandedChartModa
                               return (
                                 <div className="bg-dark-800 px-4 py-3 rounded-lg border border-neon-blue shadow-xl">
                                   <div className="text-white font-bold text-lg mb-1">
-                                    {point.formattedPrice}
+                                    ${point.c.toFixed(2)}
                                   </div>
                                   <div className="text-gray-400 text-sm">
-                                    {point.formattedTime}
+                                    {(timeRange === '90d' || timeRange === '180d'
+                                      ? tooltipDailyFormatter
+                                      : tooltipIntradayFormatter).format(point.t)}
                                   </div>
                                   {splitHere && (
                                     <div className="text-logo-cyan text-sm mt-1">
